@@ -1,0 +1,26 @@
+# Node, build
+node_modules/
+dist/
+.tanstack/
+*.tsbuildinfo
+
+# Biến môi trường (khoá eKMap)
+.env
+.env.*
+!.example.env
+
+# Tài liệu, dữ liệu
+*.md
+*.csv
+
+# Tệp demo HTML (có khoá eKMap trong tệp); giữ index.html của Vite
+*.html
+!index.html
+
+# Log
+*.log
+
+# Máy, editor
+.vscode/
+.idea/
+.DS_Store

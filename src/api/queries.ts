@@ -1,0 +1,198 @@
+/**
+ * Nối các hàm API với TanStack Query. Màn chỉ dùng các hook ở đây (hoặc các hàm trong src/api/*.ts khi cần gọi một lần).
+ *
+ *   const { data, isPending, error } = useAlerts({ filter: "open" })
+ *   const assign = useAssignAlert()
+ *   assign.mutate({ id, input }, { onSuccess: () => toast.ok("Đã giao") })
+ */
+
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import * as admin from "./admin"
+import * as alerts from "./alerts"
+import * as auth from "./auth"
+import * as dmas from "./dmas"
+import * as map from "./map"
+import * as meters from "./meters"
+import * as notifications from "./notifications"
+import * as opLogs from "./opLogs"
+import * as overview from "./overview"
+import * as series from "./series"
+import * as system from "./system"
+import * as tasks from "./tasks"
+import type {
+  AlertListFilter,
+  AssignInput,
+  CloseInput,
+  ConclusionInput,
+  FieldReportInput,
+  IsoTime,
+  MeRole,
+  OpLogInput,
+  OpLogQuery,
+  Priority,
+  SeriesQuery,
+  SysCompanyInput,
+  SysUserInput,
+  UserInput,
+  Uuid,
+} from "./types"
+
+/** Khoá truy vấn. Sau khi ghi, làm mới theo tiền tố (ví dụ ["alerts"]). */
+export const qk = {
+  me: ["me"] as const,
+  dmas: ["dmas"] as const,
+  dma: (id: Uuid) => ["dmas", id] as const,
+  meters: (dma_id?: Uuid) => ["meters", { dma_id }] as const,
+  meter: (code: string) => ["meter", code] as const,
+  readings: (code: string, from: IsoTime, to: IsoTime) => ["readings", code, from, to] as const,
+  series: (q: SeriesQuery) => ["series", q] as const,
+  mapGeo: ["map-geo"] as const,
+  alerts: (filter: AlertListFilter, dma_id?: Uuid) => ["alerts", "list", filter, dma_id] as const,
+  alert: (id: Uuid) => ["alerts", "detail", id] as const,
+  myTasks: ["my-tasks"] as const,
+  opLogs: (q: OpLogQuery) => ["op-logs", q] as const,
+  users: ["users"] as const,
+  teams: ["teams"] as const,
+  overview: ["overview"] as const,
+  notifications: ["notifications"] as const,
+}
+
+/* ---------- đọc ---------- */
+
+export const meQuery = queryOptions({ queryKey: qk.me, queryFn: auth.getMe, staleTime: Number.POSITIVE_INFINITY })
+
+export const useMe = () => useQuery(meQuery)
+export const useDmas = () => useQuery({ queryKey: qk.dmas, queryFn: dmas.listDmas })
+export const useDma = (id: Uuid | undefined) =>
+  useQuery({ queryKey: qk.dma(id ?? ""), queryFn: () => dmas.getDma(id!), enabled: !!id })
+export const useMeters = (dma_id?: Uuid) =>
+  useQuery({ queryKey: qk.meters(dma_id), queryFn: () => meters.listMeters({ dma_id }) })
+export const useMeter = (code: string | undefined) =>
+  useQuery({ queryKey: qk.meter(code ?? ""), queryFn: () => meters.getMeter(code!), enabled: !!code })
+export const useReadings = (code: string | undefined, from: IsoTime, to: IsoTime) =>
+  useQuery({
+    queryKey: qk.readings(code ?? "", from, to),
+    queryFn: () => meters.getReadings(code!, from, to),
+    enabled: !!code,
+  })
+/** Chuỗi phân tích; truyền meter_code hoặc dma_id. */
+export const useSeries = (q: SeriesQuery | null) =>
+  useQuery({ queryKey: qk.series(q ?? ({} as SeriesQuery)), queryFn: () => series.getSeries(q!), enabled: !!q })
+export const useMapGeo = () =>
+  useQuery({ queryKey: qk.mapGeo, queryFn: map.getMapGeo, staleTime: Number.POSITIVE_INFINITY })
+export const useAlerts = (q: { filter?: AlertListFilter; dma_id?: Uuid } = {}) =>
+  useQuery({ queryKey: qk.alerts(q.filter ?? "open", q.dma_id), queryFn: () => alerts.listAlerts(q) })
+export const useAlert = (id: Uuid | undefined) =>
+  useQuery({ queryKey: qk.alert(id ?? ""), queryFn: () => alerts.getAlert(id!), enabled: !!id })
+export const useMyTasks = () => useQuery({ queryKey: qk.myTasks, queryFn: tasks.listMyTasks })
+export const useOpLogs = (q: OpLogQuery = {}) =>
+  useQuery({ queryKey: qk.opLogs(q), queryFn: () => opLogs.listOpLogs(q) })
+export const useUsers = () => useQuery({ queryKey: qk.users, queryFn: admin.listUsers })
+export const useTeams = () => useQuery({ queryKey: qk.teams, queryFn: admin.listTeams })
+export const useOverview = () => useQuery({ queryKey: qk.overview, queryFn: overview.getOverview })
+export const useNotifications = () =>
+  useQuery({ queryKey: qk.notifications, queryFn: notifications.listNotifications, refetchInterval: 60_000 })
+
+/* ---------- ghi ---------- */
+
+/** Sau khi ghi cảnh báo: làm mới cảnh báo, DMA, việc, tổng quan, thông báo. */
+function useAlertWrite<V>(fn: (v: V) => Promise<unknown>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      for (const k of [["alerts"], qk.dmas, qk.myTasks, qk.overview, qk.notifications, qk.teams])
+        qc.invalidateQueries({ queryKey: k })
+    },
+  })
+}
+
+export const useAssignAlert = () =>
+  useAlertWrite((v: { id: Uuid; input: AssignInput }) => alerts.assignAlert(v.id, v.input))
+export const useSetPriority = () =>
+  useAlertWrite((v: { id: Uuid; priority: Priority }) => alerts.setPriority(v.id, v.priority))
+export const useSaveConclusion = () =>
+  useAlertWrite((v: { id: Uuid; input: ConclusionInput }) => alerts.saveConclusion(v.id, v.input))
+export const useCloseAlert = () =>
+  useAlertWrite((v: { id: Uuid; input: CloseInput }) => alerts.closeAlert(v.id, v.input))
+export const useSubmitFieldReport = () =>
+  useAlertWrite((v: { alert_id: Uuid; input: FieldReportInput }) => tasks.submitFieldReport(v.alert_id, v.input))
+export const useUpdateFieldReport = () =>
+  useAlertWrite((v: { report_id: Uuid; input: FieldReportInput }) => tasks.updateFieldReport(v.report_id, v.input))
+
+function useOpLogWrite<V>(fn: (v: V) => Promise<unknown>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      for (const k of [["op-logs"], ["alerts"], ["series"]]) qc.invalidateQueries({ queryKey: k })
+    },
+  })
+}
+
+export const useCreateOpLog = () => useOpLogWrite((input: OpLogInput) => opLogs.createOpLog(input))
+export const useUpdateOpLog = () =>
+  useOpLogWrite((v: { id: Uuid; input: OpLogInput }) => opLogs.updateOpLog(v.id, v.input))
+export const useCancelOpLog = () =>
+  useOpLogWrite((v: { id: Uuid; reason: string }) => opLogs.cancelOpLog(v.id, v.reason))
+
+function useAdminWrite<V>(fn: (v: V) => Promise<unknown>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      for (const k of [qk.users, qk.teams]) qc.invalidateQueries({ queryKey: k })
+    },
+  })
+}
+
+export const useCreateUser = () => useAdminWrite((input: UserInput) => admin.createUser(input))
+export const useUpdateUser = () => useAdminWrite((v: { id: Uuid; input: UserInput }) => admin.updateUser(v.id, v.input))
+export const useDeleteUser = () => useAdminWrite((id: Uuid) => admin.deleteUser(id))
+export const useCreateTeam = () => useAdminWrite((name: string) => admin.createTeam(name))
+export const useRenameTeam = () => useAdminWrite((v: { id: Uuid; name: string }) => admin.renameTeam(v.id, v.name))
+export const useDeleteTeam = () => useAdminWrite((id: Uuid) => admin.deleteTeam(id))
+export const useSetUserTeam = () =>
+  useAdminWrite((v: { user_id: Uuid; team_id: Uuid | null }) => admin.setUserTeam(v.user_id, v.team_id))
+
+export function useMarkAllRead() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: notifications.markAllRead,
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.notifications }),
+  })
+}
+
+/** Trang mở đầu theo vai. */
+export const homeOf = (role: MeRole) => (role === "field" ? "/my-tasks" : role === "system_admin" ? "/system" : "/map")
+
+/* ---------- quản trị hệ thống ---------- */
+
+const sysKey = { companies: ["sys", "companies"] as const, users: (id: Uuid) => ["sys", "users", id] as const }
+
+export const useSysCompanies = () => useQuery({ queryKey: sysKey.companies, queryFn: system.listCompanies })
+export const useSysUsers = (company_id: Uuid | null) =>
+  useQuery({
+    queryKey: sysKey.users(company_id ?? ""),
+    queryFn: () => system.listUsers(company_id!),
+    enabled: !!company_id,
+  })
+
+function useSysWrite<V>(fn: (v: V) => Promise<unknown>) {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ["sys"] }) })
+}
+
+export const useCreateCompany = () => useSysWrite((input: SysCompanyInput) => system.createCompany(input))
+export const useUpdateCompany = () =>
+  useSysWrite((v: { id: Uuid; input: Partial<SysCompanyInput> }) => system.updateCompany(v.id, v.input))
+export const useCreateSysUser = () =>
+  useSysWrite((v: { company_id: Uuid; input: SysUserInput }) => system.createUser(v.company_id, v.input))
+export const useUpdateSysUser = () =>
+  useSysWrite(
+    (v: {
+      company_id: Uuid
+      user_id: Uuid
+      input: { full_name?: string; role?: "operator" | "field"; is_active?: boolean; password?: string }
+    }) => system.updateUser(v.company_id, v.user_id, v.input),
+  )

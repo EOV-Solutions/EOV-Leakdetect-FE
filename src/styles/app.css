@@ -1,0 +1,105 @@
+/* Bổ sung cho demo.css: chỗ khung React khác demo (thẻ a thay button, khung điện thoại thật, toast lỗi). Chỉ trưởng nhóm FE sửa. */
+
+:root {
+  --bg: var(--paper);
+}
+#root {
+  height: 100%;
+}
+
+/* menu trái: nhóm bọc bằng display:contents */
+nav.rail a.on .cnt {
+  background: var(--red);
+}
+
+/* toast lỗi */
+.toast.err {
+  background: var(--red);
+  color: #fff;
+}
+
+/* nút sửa, xoá nhỏ trong bảng */
+.ibtn.sm {
+  width: 28px;
+  height: 28px;
+}
+
+/* khung điện thoại (hiện trường): không có thanh trái, thanh trên */
+.phroot {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow: auto;
+  background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--pipe) 10%, var(--bg)), var(--bg) 60%);
+}
+.phn {
+  grid-template-columns: repeat(2, 1fr);
+}
+.phn a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 54px;
+  padding: 6px 0;
+  color: var(--mute);
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 14px;
+  text-decoration: none;
+  transition:
+    color 0.2s,
+    background 0.2s;
+}
+.phn a.on {
+  color: var(--pipe);
+  background: color-mix(in srgb, var(--pipe) 10%, transparent);
+}
+.phn a b {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 6px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+}
+@media (max-width: 520px) {
+  .phroot {
+    padding: 0;
+  }
+  .ph {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+/* màn đăng nhập (khung tối thiểu; gói C làm đẹp trong screens/login/login.css) */
+.login {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--paper);
+}
+.login form {
+  width: min(360px, 100%);
+  display: grid;
+  gap: 14px;
+}
+.login h2 {
+  margin: 8px 0 0;
+  font-size: var(--fs-h);
+}
+.login input {
+  width: 100%;
+}
