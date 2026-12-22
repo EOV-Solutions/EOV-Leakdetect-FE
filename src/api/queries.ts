@@ -6,10 +6,11 @@
  *   assign.mutate({ id, input }, { onSuccess: () => toast.ok("Đã giao") })
  */
 
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import * as admin from "./admin"
 import * as alerts from "./alerts"
 import * as auth from "./auth"
+import { HttpError } from "./client"
 import * as dmas from "./dmas"
 import * as map from "./map"
 import * as meters from "./meters"
@@ -24,12 +25,16 @@ import type {
   AssignInput,
   CloseInput,
   ConclusionInput,
-  FieldReportInput,
+  FieldReportCreate,
+  FieldReportUpdate,
   IsoTime,
   MeRole,
   OpLogInput,
   OpLogQuery,
-  Priority,
+  OpLogUpdate,
+  PeriodQuery,
+  PriorityInput,
+  ReadingStep,
   SeriesQuery,
   SysCompanyInput,
   SysUserInput,
@@ -44,8 +49,13 @@ export const qk = {
   dma: (id: Uuid) => ["dmas", id] as const,
   meters: (dma_id?: Uuid) => ["meters", { dma_id }] as const,
   meter: (code: string) => ["meter", code] as const,
-  readings: (code: string, from: IsoTime, to: IsoTime) => ["readings", code, from, to] as const,
+  readings: (code: string, from: IsoTime, to: IsoTime, step: ReadingStep) =>
+    ["readings", code, from, to, step] as const,
+  readingStats: (code: string, from: IsoTime, to: IsoTime) => ["readings-stats", code, from, to] as const,
+  rawReadings: (code: string, from: IsoTime, to: IsoTime, offset: number, limit: number) =>
+    ["readings-raw", code, from, to, offset, limit] as const,
   series: (q: SeriesQuery) => ["series", q] as const,
+  periods: (q: PeriodQuery) => ["series", "periods", q] as const,
   mapGeo: ["map-geo"] as const,
   alerts: (filter: AlertListFilter, dma_id?: Uuid) => ["alerts", "list", filter, dma_id] as const,
   alert: (id: Uuid) => ["alerts", "detail", id] as const,
@@ -69,15 +79,40 @@ export const useMeters = (dma_id?: Uuid) =>
   useQuery({ queryKey: qk.meters(dma_id), queryFn: () => meters.listMeters({ dma_id }) })
 export const useMeter = (code: string | undefined) =>
   useQuery({ queryKey: qk.meter(code ?? ""), queryFn: () => meters.getMeter(code!), enabled: !!code })
-export const useReadings = (code: string | undefined, from: IsoTime, to: IsoTime) =>
+export const useReadings = (code: string | undefined, from: IsoTime, to: IsoTime, step: ReadingStep = "15m") =>
   useQuery({
-    queryKey: qk.readings(code ?? "", from, to),
-    queryFn: () => meters.getReadings(code!, from, to),
+    queryKey: qk.readings(code ?? "", from, to, step),
+    queryFn: () => meters.getReadings(code!, from, to, step),
     enabled: !!code,
+    placeholderData: keepPreviousData,
+  })
+export const useReadingStats = (code: string | undefined, from: IsoTime, to: IsoTime) =>
+  useQuery({
+    queryKey: qk.readingStats(code ?? "", from, to),
+    queryFn: () => meters.getReadingStats(code!, from, to),
+    enabled: !!code,
+    placeholderData: keepPreviousData,
+  })
+export const useRawReadings = (code: string | undefined, from: IsoTime, to: IsoTime, offset: number, limit: number) =>
+  useQuery({
+    queryKey: qk.rawReadings(code ?? "", from, to, offset, limit),
+    queryFn: () => meters.getRawReadings(code!, from, to, offset, limit),
+    enabled: !!code,
+    placeholderData: keepPreviousData,
   })
 /** Chuỗi phân tích; truyền meter_code hoặc dma_id. */
 export const useSeries = (q: SeriesQuery | null) =>
-  useQuery({ queryKey: qk.series(q ?? ({} as SeriesQuery)), queryFn: () => series.getSeries(q!), enabled: !!q })
+  useQuery({
+    queryKey: qk.series(q ?? ({} as SeriesQuery)),
+    queryFn: () => series.getSeries(q!),
+    enabled: !!q,
+    // Đổi khoảng xem: giữ hình cũ tới khi có số mới. Đổi vùng, đồng hồ thì không.
+    placeholderData: (prev) =>
+      prev && q && prev.grain === q.grain && (q.dma_id ? prev.dma_id === q.dma_id : prev.meter_code === q.meter_code)
+        ? prev
+        : undefined,
+  })
+export const usePeriods = (q: PeriodQuery) => useQuery({ queryKey: qk.periods(q), queryFn: () => series.getPeriods(q) })
 export const useMapGeo = () =>
   useQuery({ queryKey: qk.mapGeo, queryFn: map.getMapGeo, staleTime: Number.POSITIVE_INFINITY })
 export const useAlerts = (q: { filter?: AlertListFilter; dma_id?: Uuid } = {}) =>
@@ -98,41 +133,40 @@ export const useNotifications = () =>
 /** Sau khi ghi cảnh báo: làm mới cảnh báo, DMA, việc, tổng quan, thông báo. */
 function useAlertWrite<V>(fn: (v: V) => Promise<unknown>) {
   const qc = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      for (const k of [["alerts"], qk.dmas, qk.myTasks, qk.overview, qk.notifications, qk.teams])
-        qc.invalidateQueries({ queryKey: k })
-    },
-  })
+  const refresh = () => {
+    for (const k of [["alerts"], qk.dmas, qk.myTasks, qk.overview, qk.notifications, qk.teams])
+      qc.invalidateQueries({ queryKey: k })
+  }
+  return useMutation({ mutationFn: fn, onSuccess: refresh, onError: (e) => isStale(e) && refresh() })
 }
+
+/** Dữ liệu đang xem đã cũ (người khác vừa đổi): tải lại để người dùng thấy bản mới. */
+const isStale = (e: unknown) => e instanceof HttpError && [403, 404, 409].includes(e.status)
 
 export const useAssignAlert = () =>
   useAlertWrite((v: { id: Uuid; input: AssignInput }) => alerts.assignAlert(v.id, v.input))
 export const useSetPriority = () =>
-  useAlertWrite((v: { id: Uuid; priority: Priority }) => alerts.setPriority(v.id, v.priority))
+  useAlertWrite((v: { id: Uuid; input: PriorityInput }) => alerts.setPriority(v.id, v.input))
 export const useSaveConclusion = () =>
   useAlertWrite((v: { id: Uuid; input: ConclusionInput }) => alerts.saveConclusion(v.id, v.input))
 export const useCloseAlert = () =>
   useAlertWrite((v: { id: Uuid; input: CloseInput }) => alerts.closeAlert(v.id, v.input))
 export const useSubmitFieldReport = () =>
-  useAlertWrite((v: { alert_id: Uuid; input: FieldReportInput }) => tasks.submitFieldReport(v.alert_id, v.input))
+  useAlertWrite((v: { alert_id: Uuid; input: FieldReportCreate }) => tasks.submitFieldReport(v.alert_id, v.input))
 export const useUpdateFieldReport = () =>
-  useAlertWrite((v: { report_id: Uuid; input: FieldReportInput }) => tasks.updateFieldReport(v.report_id, v.input))
+  useAlertWrite((v: { report_id: Uuid; input: FieldReportUpdate }) => tasks.updateFieldReport(v.report_id, v.input))
 
 function useOpLogWrite<V>(fn: (v: V) => Promise<unknown>) {
   const qc = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      for (const k of [["op-logs"], ["alerts"], ["series"]]) qc.invalidateQueries({ queryKey: k })
-    },
-  })
+  const refresh = () => {
+    for (const k of [["op-logs"], ["alerts"], ["series"]]) qc.invalidateQueries({ queryKey: k })
+  }
+  return useMutation({ mutationFn: fn, onSuccess: refresh, onError: (e) => isStale(e) && refresh() })
 }
 
 export const useCreateOpLog = () => useOpLogWrite((input: OpLogInput) => opLogs.createOpLog(input))
 export const useUpdateOpLog = () =>
-  useOpLogWrite((v: { id: Uuid; input: OpLogInput }) => opLogs.updateOpLog(v.id, v.input))
+  useOpLogWrite((v: { id: Uuid; input: OpLogUpdate }) => opLogs.updateOpLog(v.id, v.input))
 export const useCancelOpLog = () =>
   useOpLogWrite((v: { id: Uuid; reason: string }) => opLogs.cancelOpLog(v.id, v.reason))
 

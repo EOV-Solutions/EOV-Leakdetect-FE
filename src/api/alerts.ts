@@ -1,5 +1,5 @@
 /**
- * Cảnh báo nghi rò. BE:
+ * Cảnh báo nghi rò rỉ. BE:
  * GET /alerts?filter=, GET /alerts/{id}, POST /alerts/{id}/assign, PATCH /alerts/{id}/priority,
  * POST /alerts/{id}/conclusion, POST /alerts/{id}/close.
  * Lỗi 409 "alert_updated": người khác vừa sửa (báo "Cảnh báo vừa được cập nhật").
@@ -13,7 +13,7 @@ import type {
   AssignInput,
   CloseInput,
   ConclusionInput,
-  Priority,
+  PriorityInput,
   Uuid,
 } from "./types"
 
@@ -26,12 +26,12 @@ export const getAlert = (alert_id: Uuid) => getJson<AlertDetail>(`/alerts/${aler
 export const assignAlert = (alert_id: Uuid, input: AssignInput) =>
   sendJson<AlertDetail>("POST", `/alerts/${alert_id}/assign`, input)
 
-export const setPriority = (alert_id: Uuid, priority: Priority) =>
-  sendJson<AlertDetail>("PATCH", `/alerts/${alert_id}/priority`, { priority })
+export const setPriority = (alert_id: Uuid, input: PriorityInput) =>
+  sendJson<AlertDetail>("PATCH", `/alerts/${alert_id}/priority`, input)
 
 export const saveConclusion = (alert_id: Uuid, input: ConclusionInput) =>
   sendJson<AlertDetail>("POST", `/alerts/${alert_id}/conclusion`, input)
 
-/** Khi còn lần nghi rò đang diễn ra phải có confirm_ai_open = true, không thì lỗi 409 "ai_still_open". */
+/** Khi còn lần nghi rò rỉ đang diễn ra phải có confirm_ai_open = true, không thì lỗi 409 "ai_still_open". */
 export const closeAlert = (alert_id: Uuid, input: CloseInput) =>
   sendJson<AlertDetail>("POST", `/alerts/${alert_id}/close`, input)

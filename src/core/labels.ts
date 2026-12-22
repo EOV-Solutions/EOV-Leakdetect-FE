@@ -16,11 +16,11 @@ import type {
   EventKind,
   EventStatus,
   FieldResult,
-  InsufficientReason,
   MeRole,
   MeterSending,
   NotificationKind,
   OpType,
+  PeriodStatus,
   Priority,
   SeverityReason,
   Trend,
@@ -34,23 +34,19 @@ export const ROLE: Record<MeRole, string> = {
   system_admin: "Quản trị hệ thống",
 }
 
-/** Trạng thái DMA trên bản đồ. */
+/** Trạng thái vùng DMA, đúng 3. */
 export const DMA_STATUS: Record<DmaMapStatus, Lc> = {
-  leak: { label: "Nghi rò", color: "var(--leak)" },
+  leak: { label: "Nghi rò rỉ", color: "var(--red)" },
   normal: { label: "Bình thường", color: "var(--ok)" },
-  insufficient: { label: "Thiếu dữ liệu", color: "var(--gap)" },
+  insufficient: { label: "Thiếu dữ liệu", color: "var(--off)" },
 }
 
-export const INSUFFICIENT_REASON: Record<InsufficientReason, string> = {
-  MISSING: "Thiếu số đo",
-  STUCK: "Đứng số",
-  INLET_OUTLET_MISSING: "Thiếu đồng hồ vào, ra",
-  MAPPING_CHANGED: "Đổi đồng hồ của DMA",
-}
-
-export const METER_SENDING: Record<MeterSending, Lc> = {
-  ok: { label: "Đang gửi", color: "var(--ok)" },
-  no_data: { label: "Không gửi số", color: "var(--red)" },
+/** Trạng thái đồng hồ tổng, đúng 3: mất tín hiệu; không thì theo vùng đang nghi rò rỉ; còn lại bình thường. */
+export type MeterStatus = MeterSending | "leak"
+export const METER_STATUS: Record<MeterStatus, Lc> = {
+  leak: { label: "Nghi rò rỉ", color: "var(--red)" },
+  ok: { label: "Bình thường", color: "var(--ok)" },
+  no_data: { label: "Mất tín hiệu", color: "var(--off)" },
 }
 
 /** Chiều của đồng hồ với một DMA. */
@@ -67,7 +63,7 @@ export const ALERT_STATE: Record<AlertState, Lc> = {
 
 /** Nhãn đi kèm cảnh báo (không đổi trạng thái). */
 export const ALERT_FLAG: Record<AlertFlag, Lc> = {
-  urgent: { label: "Cần xử lý gấp", color: "var(--red)" },
+  urgent: { label: "Khẩn cấp", color: "var(--red)" },
   overdue: { label: "Quá hạn", color: "var(--red)" },
   new_event: { label: "Có lần mới", color: "var(--leak)" },
   not_reduced_after_repair: { label: "Chưa giảm sau sửa", color: "var(--leak)" },
@@ -91,10 +87,10 @@ export const PRIORITY: Record<Priority, { label: string; tag: string }> = {
 
 export const CLOSE_REASON: Record<CloseReason, string> = {
   REPAIRED: "Đã sửa xong",
-  NO_LEAK_FOUND: "Không phát hiện rò",
+  NO_LEAK_FOUND: "Không phát hiện rò rỉ",
   OPERATIONAL_CHANGE: "Thay đổi vận hành",
   LEGITIMATE_DEMAND: "Nhu cầu dùng nước hợp lệ",
-  METER_ERROR: "Số đo lỗi",
+  METER_ERROR: "Lỗi số đo",
 }
 
 export const CLOSE_REASON_COLOR: Record<CloseReason, string> = {
@@ -106,12 +102,12 @@ export const CLOSE_REASON_COLOR: Record<CloseReason, string> = {
 }
 
 export const CONCLUSION: Record<ConclusionCode, string> = {
-  confirmed_leak: "Rò xác nhận",
+  confirmed_leak: "Xác nhận rò rỉ",
   legit_demand: "Nhu cầu hợp lệ",
   operational_change: "Thay đổi vận hành",
 }
 
-/** Sự kiện nghi rò (AI): tình trạng của một "Lần N". */
+/** Sự kiện nghi rò rỉ (AI): tình trạng của một "Lần N". */
 export const EVENT_STATUS: Record<EventStatus, Lc> = {
   ONGOING: { label: "Đang diễn ra", color: "var(--leak)" },
   CLOSE_SUGGESTED: { label: "Đề xuất đóng", color: "var(--ok)" },
@@ -120,19 +116,26 @@ export const EVENT_STATUS: Record<EventStatus, Lc> = {
 }
 
 export const EVENT_KIND: Record<EventKind, string> = {
-  LEAK: "Nghi rò",
-  EXPLAINED: "Đã giải thích",
+  LEAK: "Nghi rò rỉ",
+  EXPLAINED: "Đã rõ nguyên nhân",
   DATA_ERROR: "Lỗi số đo",
 }
 
 export const TREND: Record<Trend, string> = { RISING: "Đang tăng", STABLE: "Ổn định", FALLING: "Đang giảm" }
+
+/** Số liệu của một lần nghi rò rỉ. */
+export const EVENT_NUMBER = {
+  lost: "Lượng nước vượt mức (ước tính)",
+  excess: "Lưu lượng vượt mức",
+  trend: "Xu hướng",
+} as const
 
 export const CONFIDENCE: Record<Confidence, string> = { HIGH: "Cao", MEDIUM: "Trung bình", LOW: "Thấp" }
 
 export const SEVERITY_REASON: Record<SeverityReason, string> = {
   ABRUPT_STEP: "Tăng đột ngột",
   PERSISTENT: "Kéo dài nhiều đêm",
-  BOTH_STREAMS: "Cả luồng đêm và luồng 15 phút đều thấy",
+  BOTH_STREAMS: "Cả lưu lượng ban đêm và lưu lượng 15 phút đều thấy",
   PRESSURE_DROP: "Áp lực giảm cùng lúc",
   AFTER_OPERATION: "Bắt đầu cùng lúc với một thao tác nhưng không trở về bình thường",
   RECENT_REPAIR: "DMA vừa sửa gần đây",
@@ -145,9 +148,9 @@ export const CONFIDENCE_REASON: Record<ConfidenceReason, string> = {
 
 /** Kết quả hiện trường. */
 export const FIELD_RESULT: Record<FieldResult, string> = {
-  fixed: "Có rò, đã sửa xong",
-  leak_not_fixed: "Có rò, chưa sửa xong",
-  no_leak: "Không phát hiện rò",
+  fixed: "Có rò rỉ, đã sửa xong",
+  leak_not_fixed: "Có rò rỉ, chưa sửa xong",
+  no_leak: "Không phát hiện rò rỉ",
 }
 
 /** Hạng mục (mã của phần mềm công việc Huewaco, theo demo). */
@@ -192,11 +195,12 @@ export const OP_TYPE: Record<OpType, Lc> = {
 
 export const NOTIFICATION_KIND: Record<NotificationKind, string> = {
   new_alert: "Cảnh báo mới",
-  leak_event_n: "Nghi rò lần N",
-  leak_resumed: "Nghi rò trở lại",
+  leak_event_n: "Nghi rò rỉ lần N",
+  leak_resumed: "Nghi rò rỉ trở lại",
+  event_retracted: "Đã rút lại",
   not_reduced_after_repair: "Chưa giảm sau sửa",
   close_suggested: "Đề xuất đóng",
-  urgent: "Cần xử lý gấp",
+  urgent: "Khẩn cấp",
   priority_high: "Ưu tiên tăng lên Cao",
   field_report: "Hiện trường gửi kết quả",
   assigned: "Được giao",
@@ -206,15 +210,33 @@ export const NOTIFICATION_KIND: Record<NotificationKind, string> = {
   overdue: "Quá hạn",
 }
 
+/** Trạng thái của một khung giờ (AI). INSUFFICIENT xem PERIOD_INSUFFICIENT. Lớp tag trong demo.css. */
+export const PERIOD_STATUS: Record<Exclude<PeriodStatus, "INSUFFICIENT">, { label: string; tag: string }> = {
+  NORMAL: { label: "Bình thường", tag: "t-line" },
+  HIGH: { label: "Cao", tag: "t-burst" },
+  LOW: { label: "Thấp", tag: "t-info" },
+  EXCLUDED: { label: "Không đánh giá", tag: "t-gap" },
+}
+export const PERIOD_INSUFFICIENT = { value: "Thiếu dữ liệu", normal: "Chưa đủ dữ liệu lịch sử" } as const
+
+/** Bảng khung giờ. */
+export const PERIOD_HEAD = {
+  title: "Lưu lượng theo khung giờ",
+  period: "Khung giờ",
+  deviation: "Chênh lệch",
+  anomaly: "Thời gian bất thường",
+} as const
+
 /** Chú giải biểu đồ (dùng chung cho mọi biểu đồ chuỗi phân tích). */
 export const CHART_LEGEND = {
-  value: "Số đo",
-  night: "Lưu lượng đêm",
+  value: "Lưu lượng thực tế",
+  inflow: "Lưu lượng vào vùng",
+  night: "Lưu lượng ban đêm",
   normal: "Mức bình thường",
-  band: "Dải bình thường",
+  band: "Khoảng bình thường",
   fixed: "Ngưỡng cố định",
-  anomaly: "Bất thường",
+  anomaly: "Điểm bất thường",
   gap: "Thiếu dữ liệu",
-  event: "Thời gian nghi rò",
+  event: "Thời gian nghi rò rỉ",
   op: "Nhật ký vận hành",
 } as const

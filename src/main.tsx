@@ -2,7 +2,7 @@ import "@fontsource/overpass/400.css"
 import "@fontsource/overpass/600.css"
 import "@fontsource/overpass/700.css"
 import "@fontsource/overpass/800.css"
-import "leaflet/dist/leaflet.css"
+import "maplibre-gl/dist/maplibre-gl.css"
 import "./styles/demo.css"
 import "./styles/app.css"
 

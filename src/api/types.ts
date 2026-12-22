@@ -53,7 +53,7 @@ export interface Dma {
   open_alert_no: string | null
 }
 
-/** Đồng hồ tổng gửi số hay không: quá 1 giờ không có số là "Không gửi số" (trạng thái của app). */
+/** Đồng hồ tổng gửi số hay không: quá 1 giờ không có số là "Mất tín hiệu" (trạng thái của app). */
 export type MeterSending = "ok" | "no_data"
 
 /** Đồng hồ thuộc DMA nào, chiều vào (+1) hay ra (−1), hiệu lực từ – đến. */
@@ -73,10 +73,15 @@ export interface Meter {
   monitored: boolean
   sending: MeterSending
   last_reading_at: IsoTime | null
-  /** Lưu lượng cuối (m³/h). */
+  /** Lưu lượng cuối (m³/h) và thời điểm của số đó. */
   last_q: number | null
+  last_q_at: IsoTime | null
+  /** Lưu lượng ngược cuối (m³/h). */
+  last_q_rev: number | null
   /** Áp lực cuối (m). */
   last_p: number | null
+  /** Điểm đo đầu tiên. */
+  first_reading_at: IsoTime | null
   links: MeterDmaLink[]
   /** Đồng hồ đang có điểm bất thường gần nhất (để tô viền). */
   has_recent_anomaly: boolean
@@ -93,11 +98,14 @@ export interface SeriesPoint {
   normal: number | null
   lower: number | null
   upper: number | null
-  /** Mức nền trước cảnh báo; chỉ có sau khi đóng "Không phát hiện rò" mà AI vẫn thấy nghi rò. */
+  /** Mức nền trước cảnh báo; chỉ có sau khi đóng "Không phát hiện rò" mà AI vẫn thấy nghi rò rỉ. */
   ref_normal: number | null
   is_anomaly: boolean
   event_code: string | null
   enough_data: boolean
+  /** Ngưỡng cố định của ngày chứa điểm (AI); chuỗi tính từ số đo thì không có. */
+  fixed_lower?: number | null
+  fixed_upper?: number | null
 }
 
 export interface SeriesQuery {
@@ -107,6 +115,8 @@ export interface SeriesQuery {
   from: IsoTime
   to: IsoTime
   quantity?: "flow" | "pressure"
+  /** Gộp chuỗi 15 phút theo giờ, ngày (chỉ grain "15m"). */
+  step?: ReadingStep
 }
 
 export interface Series {
@@ -123,9 +133,78 @@ export interface Series {
   points: SeriesPoint[]
   /** Khoảng có nhật ký vận hành, để tô trên biểu đồ. */
   op_log_spans: { op_log_id: Uuid; op_type: OpType; from: IsoTime; to: IsoTime }[]
+  /** Sự kiện AI có đoạn trong chuỗi (điểm có event_code): loại, trạng thái, ghi chú của AI. */
+  events?: SeriesEvent[]
 }
 
-/** Số đo gốc 15 phút (Q, P) của một đồng hồ. */
+export type PeriodStatus = "NORMAL" | "HIGH" | "LOW" | "INSUFFICIENT" | "EXCLUDED"
+
+/** Kết quả AI của một khung giờ (ai.period_summary). Tên khung lấy của AI. */
+export interface PeriodSummary {
+  period: string
+  period_name: string
+  period_start: IsoTime
+  period_end: IsoTime
+  /** Trống: chưa đủ dữ liệu lịch sử. */
+  normal: number | null
+  lower: number | null
+  upper: number | null
+  /** Trống: thiếu số đo. */
+  value: number | null
+  deviation_pct: number | null
+  anomaly_minutes: number
+  status: PeriodStatus
+  /** Chỉ có khi EXCLUDED. */
+  note: string | null
+}
+
+export interface PeriodQuery {
+  meter_code?: string
+  dma_id?: Uuid
+  /** Ngày giờ VN, "YYYY-MM-DD". */
+  date: string
+}
+
+export interface SeriesEvent {
+  event_code: string
+  kind: EventKind
+  status: EventStatus
+  started_at: IsoTime | null
+  ended_at: IsoTime | null
+  note: string | null
+}
+
+/** Bước gộp số đo khi vẽ biểu đồ. */
+export type ReadingStep = "15m" | "1h" | "1d"
+
+/** Một số đo gốc (bảng lịch sử). */
+export interface RawReading {
+  measured_at: IsoTime
+  flow_fwd: number | null
+  flow_rev: number | null
+  pressure: number | null
+}
+
+/** Số liệu của một khoảng, tính trên số đo gốc. */
+export interface ReadingStats {
+  q_avg: number | null
+  q_min: number | null
+  q_max: number | null
+  q_rev_max: number | null
+  p_avg: number | null
+  p_min: number | null
+  p_max: number | null
+  /** Tổng lượng nước thuận (m³). */
+  volume_m3: number | null
+  n: number
+}
+
+export interface RawReadingPage {
+  total: number
+  rows: RawReading[]
+}
+
+/** Số đo gộp theo bước (Q, P) của một đồng hồ. */
 export interface Reading {
   ts: IsoTime
   q: number | null
@@ -134,7 +213,7 @@ export interface Reading {
   p: number | null
 }
 
-/* ---------- sự kiện nghi rò (AI) ---------- */
+/* ---------- sự kiện nghi rò rỉ (AI) ---------- */
 
 export type EventKind = "LEAK" | "EXPLAINED" | "DATA_ERROR"
 export type EventStatus = "ONGOING" | "CLOSE_SUGGESTED" | "ENDED" | "RETRACTED"
@@ -178,7 +257,7 @@ export interface LeakEvent {
   meter_codes: string[]
 }
 
-/* ---------- cảnh báo nghi rò (app) ---------- */
+/* ---------- cảnh báo nghi rò rỉ (app) ---------- */
 
 export type AlertState = "unassigned" | "assigned" | "reported" | "concluded" | "closed"
 
@@ -213,15 +292,20 @@ export interface AlertSummary {
   priority: Priority
   /** Thời điểm cảnh báo: không bao giờ đổi. */
   alerted_at: IsoTime
-  /** Bắt đầu nghi rò: của lần mới nhất. */
+  /** Bắt đầu nghi rò rỉ: của lần mới nhất. */
   leak_started_at: IsoTime
   event_count: number
+  /** Lưu lượng vượt mức của lần mới nhất; lần đó đã kết thúc thì trống. */
   latest_excess_m3h: number | null
+  /** Lượng nước vượt mức (ước tính) của lần mới nhất (m³). */
+  latest_lost_m3: number | null
   team_id: Uuid | null
   team_name: string | null
   due_date: IsoDate | null
   closed_at: IsoTime | null
   close_reason: CloseReason | null
+  /** Gửi lại khi sửa: BE báo 409 "alert_updated" nếu người khác vừa sửa. */
+  updated_at: IsoTime
 }
 
 export type FieldResult = "fixed" | "leak_not_fixed" | "no_leak"
@@ -260,7 +344,7 @@ export interface Closure {
   note: string
   closed_at: IsoTime
   closed_by: string
-  /** Đóng khi AI vẫn thấy nghi rò (đã xác nhận thêm). */
+  /** Đóng khi AI vẫn thấy nghi rò rỉ (đã xác nhận thêm). */
   closed_while_ai_open: boolean
 }
 
@@ -277,31 +361,37 @@ export interface AlertDetail extends AlertSummary {
   events: LeakEvent[]
   /** Đồng hồ của DMA, kèm chiều vào/ra. */
   meters: { meter_code: string; name: string; sign: 1 | -1 }[]
-  /** Nhật ký vận hành trùng giờ với các lần nghi rò. */
+  /** Nhật ký vận hành trùng giờ với các lần nghi rò rỉ. */
   op_logs: OpLog[]
   field_reports: FieldReport[]
   conclusion: Conclusion | null
   closure: Closure | null
   history: HistoryEntry[]
-  /** Dùng để báo "Cảnh báo vừa được cập nhật" khi hai người cùng sửa. */
-  updated_at: IsoTime
 }
 
 export interface AssignInput {
   team_id: Uuid
   due_date: IsoDate
+  updated_at: IsoTime
+}
+
+export interface PriorityInput {
+  priority: Priority
+  updated_at: IsoTime
 }
 
 export interface ConclusionInput {
   code: ConclusionCode
   note: string
+  updated_at: IsoTime
 }
 
 export interface CloseInput {
   reason: CloseReason
   note: string
-  /** Bắt buộc true khi AI vẫn thấy nghi rò. */
+  /** Bắt buộc true khi AI vẫn thấy nghi rò rỉ. */
   confirm_ai_open: boolean
+  updated_at: IsoTime
 }
 
 export interface FieldReportInput {
@@ -315,6 +405,15 @@ export interface FieldReportInput {
   ended_at: IsoTime | null
   note: string
   photos: File[]
+}
+
+/** `client_ref`: mã của lần gửi, gửi lại khi mất sóng không tạo bản thứ hai. */
+export interface FieldReportCreate extends FieldReportInput {
+  client_ref: Uuid
+}
+
+export interface FieldReportUpdate extends FieldReportInput {
+  remove_photo_urls: string[]
 }
 
 /** Việc của đội hiện trường (Việc của tôi). */
@@ -348,7 +447,7 @@ export interface OpLog {
   cancelled_at: IsoTime | null
   /** Trùng cảnh báo đã đóng thì khoá, không sửa, không huỷ. */
   locked: boolean
-  /** Cảnh báo có lần nghi rò trùng giờ. */
+  /** Cảnh báo có lần nghi rò rỉ trùng giờ. */
   overlap_alerts: { alert_id: Uuid; alert_no: string }[]
 }
 
@@ -359,6 +458,11 @@ export interface OpLogInput {
   dma_ids: Uuid[]
   meter_codes: string[]
   note: string
+}
+
+/** `version`: bản đang có; người khác vừa sửa thì BE báo 409 "op_log_updated". */
+export interface OpLogUpdate extends OpLogInput {
+  version: number
 }
 
 export interface OpLogQuery {
@@ -411,7 +515,7 @@ export interface Overview {
     closed: number
   }
   dmas: { total: number; leak: number; insufficient: number; normal: number }
-  meters: { total: number; sending: number; no_data: number; with_open_alert: number }
+  meters: { total: number; sending: number; leak: number; no_data: number; with_open_alert: number }
   /** Theo tháng: số cảnh báo mở và đóng. month = "YYYY-MM". */
   by_month: { month: string; opened: number; closed: number }[]
   /** "Phân tích tới hh:mm". */
@@ -424,6 +528,7 @@ export type NotificationKind =
   | "new_alert"
   | "leak_event_n"
   | "leak_resumed"
+  | "event_retracted"
   | "not_reduced_after_repair"
   | "close_suggested"
   | "urgent"
@@ -438,7 +543,7 @@ export type NotificationKind =
 export interface AppNotification {
   notification_id: Uuid
   kind: NotificationKind
-  /** Câu đã viết sẵn, ví dụ "Nghi rò lần 2: DMA 44.1". */
+  /** Câu đã viết sẵn, ví dụ "Nghi rò rỉ lần 2: DMA 44.1". */
   text: string
   alert_id: Uuid | null
   created_at: IsoTime

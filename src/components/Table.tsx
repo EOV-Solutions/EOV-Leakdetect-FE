@@ -24,6 +24,7 @@ export function DataTable<T>({
   rowClassName,
   empty = "Không có",
   className,
+  maxHeight,
 }: {
   rows: T[]
   columns: Column<T>[]
@@ -32,10 +33,15 @@ export function DataTable<T>({
   rowClassName?: (row: T) => string
   empty?: ReactNode
   className?: string
+  /** Cuộn trong khung cao này, dòng tiêu đề đứng yên. */
+  maxHeight?: number
 }) {
   if (!rows.length) return <Empty>{empty}</Empty>
   return (
-    <div style={{ overflowX: "auto" }}>
+    <div
+      className={maxHeight ? "tscroll" : undefined}
+      style={maxHeight ? { overflow: "auto", maxHeight } : { overflowX: "auto" }}
+    >
       <table className={className}>
         <thead>
           <tr>

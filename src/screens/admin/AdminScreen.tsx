@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
-import { HttpError } from "@/api/client"
+import { errorMessage } from "@/api/client"
 import {
   useCreateTeam,
   useCreateUser,
@@ -17,12 +17,14 @@ import {
 import type { Role, Team, User } from "@/api/types"
 import { Icon, IconButton } from "@/components/Icon"
 import { Confirm, Modal } from "@/components/Modal"
-import { DmaStatusTag, MeterSendingTag, Tag } from "@/components/Tag"
+import { DmaStatusTag, MeterStatusTag, Tag } from "@/components/Tag"
 import { useToast } from "@/components/Toast"
 import { Avatar, Empty, Field, PillTabs, QueryState } from "@/components/ui"
 import { fDate, fDateTime } from "@/core/format"
 import { ROLE, signLabel } from "@/core/labels"
 import type { AdminTab } from "@/core/search"
+import { matches } from "@/core/text"
+import { meterStatus } from "@/screens/map/parts"
 
 type Dlg =
   | { k: "user"; user: User | null }
@@ -42,8 +44,7 @@ export function AdminScreen() {
   const [q, setQ] = useState("")
   const [group, setGroup] = useState<string>("all")
   const go = (t: AdminTab) => navigate({ to: "/admin", search: { tab: t }, replace: true })
-  const has = (...s: (string | null | undefined)[]) =>
-    !q.trim() || s.join(" ").toLowerCase().includes(q.trim().toLowerCase())
+  const has = (...s: (string | null | undefined)[]) => matches(s.join(" "), q)
   const selTeam = teams.data?.find((t) => t.team_id === group) ?? null
 
   return (
@@ -53,7 +54,7 @@ export function AdminScreen() {
           value={tab}
           onChange={go}
           items={[
-            { key: "dmas", label: "Vùng", count: dmas.data?.length },
+            { key: "dmas", label: "Vùng DMA", count: dmas.data?.length },
             { key: "meters", label: "Đồng hồ tổng", count: meters.data?.length },
             { key: "users", label: "Người dùng", count: users.data?.length },
             { key: "teams", label: "Đội hiện trường", count: teams.data?.length },
@@ -96,8 +97,8 @@ export function AdminScreen() {
                 <table className="adtb">
                   <thead>
                     <tr>
-                      <th>Vùng</th>
-                      <th className="n">Đồng hồ</th>
+                      <th>Vùng DMA</th>
+                      <th className="n">Đồng hồ tổng</th>
                       <th>Trạng thái</th>
                     </tr>
                   </thead>
@@ -134,7 +135,7 @@ export function AdminScreen() {
                       <th>Mã</th>
                       <th>Tên</th>
                       <th>DMA</th>
-                      <th>Tình trạng</th>
+                      <th>Trạng thái</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -155,7 +156,7 @@ export function AdminScreen() {
                             ))}
                           </td>
                           <td>
-                            <MeterSendingTag sending={m.sending} />
+                            <MeterStatusTag status={meterStatus(m, dmas.data)} />
                           </td>
                         </tr>
                       ))}
@@ -340,7 +341,10 @@ function RemoveMember({ user }: { user: User }) {
       onClick={() =>
         set.mutate(
           { user_id: user.user_id, team_id: null },
-          { onSuccess: () => toast.ok("Đã bỏ khỏi đội"), onError: () => toast.error("Chưa bỏ được khỏi đội") },
+          {
+            onSuccess: () => toast.ok("Đã bỏ khỏi đội"),
+            onError: (e) => toast.error(errorMessage(e, "Chưa bỏ được khỏi đội")),
+          },
         )
       }
     />
@@ -384,7 +388,7 @@ function UserDialog({
       toast.ok(user ? "Đã lưu người dùng" : "Đã thêm người dùng")
       onClose()
     } catch (e) {
-      toast.error(e instanceof HttpError && e.code === "email_taken" ? "Email đã có" : "Chưa lưu được người dùng")
+      toast.error(errorMessage(e, "Chưa lưu được người dùng"))
     }
   }
   return (
@@ -464,7 +468,7 @@ function DelUser({ user, onClose }: { user: User; onClose: () => void }) {
             toast.ok("Đã xoá người dùng")
             onClose()
           },
-          onError: () => toast.error("Chưa xoá được người dùng"),
+          onError: (e) => toast.error(errorMessage(e, "Chưa xoá được người dùng")),
         })
       }
     />
@@ -484,7 +488,7 @@ function TeamDialog({ team, onClose }: { team: Team | null; onClose: () => void 
       toast.ok(team ? "Đã đổi tên đội" : "Đã tạo đội")
       onClose()
     } catch (e) {
-      toast.error(e instanceof HttpError && e.code === "team_name_taken" ? "Tên đội đã có" : "Chưa lưu được đội")
+      toast.error(errorMessage(e, "Chưa lưu được đội"))
     }
   }
   return (
@@ -533,11 +537,7 @@ function DelTeam({ team, onClose }: { team: Team; onClose: () => void }) {
             onClose()
           },
           onError: (e) => {
-            toast.error(
-              e instanceof HttpError && e.code === "team_has_open_tasks"
-                ? "Đội còn việc đang làm, chưa xoá được"
-                : "Chưa xoá được đội",
-            )
+            toast.error(errorMessage(e, "Chưa xoá được đội"))
             onClose()
           },
         })
@@ -572,7 +572,7 @@ function MemberDialog({ team, users, onClose }: { team: Team; users: User[]; onC
                     toast.ok("Đã thêm thành viên")
                     onClose()
                   },
-                  onError: () => toast.error("Chưa thêm được thành viên"),
+                  onError: (e) => toast.error(errorMessage(e, "Chưa thêm được thành viên")),
                 },
               )
             }

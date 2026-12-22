@@ -6,12 +6,13 @@ import { useMapGeo, useMe, useMyTasks } from "@/api/queries"
 import type { Task } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
 import { Icon } from "@/components/Icon"
-import { boundsOf, DmaLayer, LeafletMap, MeterLayer } from "@/components/LeafletMap"
+import { boundsOf, DmaLayer, MapView, MeterLayer } from "@/components/MapView"
 import { AlertFlagTags, PriorityTag, Tag } from "@/components/Tag"
 import { Empty, QueryState } from "@/components/ui"
-import { f1, fDate, fDateTime } from "@/core/format"
-import { ALERT_FLAG, ALERT_STATE, EVENT_KIND, signLabel } from "@/core/labels"
+import { fDate, fDateTime, fSigned } from "@/core/format"
+import { ALERT_FLAG, ALERT_STATE, EVENT_KIND, EVENT_NUMBER, signLabel } from "@/core/labels"
 import { PhoneHeader } from "@/layout/PhoneShell"
+import { EventNumbers } from "@/screens/alerts/EventNumbers"
 import { FieldReportView } from "@/screens/alerts/FieldReportView"
 import { TaskForm } from "./TaskForm"
 
@@ -40,10 +41,10 @@ function TaskList({ q }: { q: ReturnType<typeof useMyTasks> }) {
       {me && <PhoneHeader me={me} />}
       <div className="fseg">
         <button type="button" className={tab === "act" ? "on" : ""} onClick={() => setTab("act")}>
-          Đang làm<b>{act.length}</b>
+          Đang làm{q.data && !q.isError && <b>{act.length}</b>}
         </button>
         <button type="button" className={tab === "done" ? "on" : ""} onClick={() => setTab("done")}>
-          Đã xong<b>{done.length}</b>
+          Đã xong{q.data && !q.isError && <b>{done.length}</b>}
         </button>
       </div>
       <div className="flist">
@@ -74,7 +75,7 @@ function TaskList({ q }: { q: ReturnType<typeof useMyTasks> }) {
                     </span>
                   </span>
                   <span className="fv">
-                    <b>{t.alert.latest_excess_m3h != null ? `+${f1(t.alert.latest_excess_m3h)}` : "--"}</b>
+                    <b>{fSigned(t.alert.latest_excess_m3h)}</b>
                     <small>m³/h</small>
                   </span>
                 </button>
@@ -127,12 +128,12 @@ function TaskDetail({ task: t }: { task: Task }) {
         <span className="sp" />
       </div>
       <div className="fhero">
-        <LeafletMap className="fmini" interactive={false} zoomControl={false} fit={fit}>
+        <MapView className="fmini" interactive={false} zoomControl={false} fit={fit}>
           {geom && <DmaLayer items={[{ dma_id: a.dma_id, geometry: geom, color: "var(--leak)" }]} />}
           <MeterLayer
             items={pts.map((p) => ({ meter_code: p.meter_code, lat: p.lat, lon: p.lon, color: "var(--pipe)" }))}
           />
-        </LeafletMap>
+        </MapView>
         <div className="fht">
           <b>{a.dma_name}</b>
           <span className="ftg">
@@ -144,14 +145,14 @@ function TaskDetail({ task: t }: { task: Task }) {
       <div className="fbox">
         <div className="fk">
           <div>
-            <small>Phần vượt</small>
+            <small>{EVENT_NUMBER.excess}</small>
             <b style={{ color: "var(--leak)" }}>
-              {a.latest_excess_m3h != null ? `+${f1(a.latest_excess_m3h)}` : "--"}
-              <i>m³/h</i>
+              {fSigned(a.latest_excess_m3h)}
+              {a.latest_excess_m3h != null && <i>m³/h</i>}
             </b>
           </div>
           <div>
-            <small>Bắt đầu nghi rò</small>
+            <small>Bắt đầu nghi rò rỉ</small>
             <b>{fDateTime(a.leak_started_at)}</b>
           </div>
           <div>
@@ -176,7 +177,7 @@ function TaskDetail({ task: t }: { task: Task }) {
         )}
       </div>
       <div className="fbox">
-        <h4>Các lần nghi rò</h4>
+        <h4>Các lần nghi rò rỉ</h4>
         {[...t.events]
           .sort((x, y) => y.seq_no - x.seq_no)
           .map((e) => (
@@ -188,19 +189,17 @@ function TaskDetail({ task: t }: { task: Task }) {
               <span className="t">
                 <b>Lần {e.seq_no}</b>
                 <small>
-                  {fDateTime(e.started_at_est)} → {e.ended_at ? fDateTime(e.ended_at) : "nay"}
+                  {fDateTime(e.started_at_est)} →{" "}
+                  {(e.ended_at ?? e.retracted_at) ? fDateTime(e.ended_at ?? e.retracted_at) : "nay"}
                 </small>
+                <EventNumbers e={e} />
               </span>
               {e.kind !== "LEAK" && <Tag color="var(--gap)">{EVENT_KIND[e.kind]}</Tag>}
-              <span className="fv">
-                <b>{e.excess_m3h != null ? `+${f1(e.excess_m3h)}` : "--"}</b>
-                <small>m³/h</small>
-              </span>
             </div>
           ))}
       </div>
       <div className="fbox">
-        <h4>Đồng hồ</h4>
+        <h4>Đồng hồ tổng</h4>
         {t.meters.map((m) => (
           <div className="fm" key={m.meter_code}>
             <span className="t">

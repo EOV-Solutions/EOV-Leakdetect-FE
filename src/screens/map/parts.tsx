@@ -2,13 +2,21 @@
 
 import { Link } from "@tanstack/react-router"
 import type { CSSProperties } from "react"
-import type { AlertSummary, MapGeo, Meter, OpLog } from "@/api/types"
+import type { AlertSummary, Dma, MapGeo, Meter, OpLog } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
 import { Icon } from "@/components/Icon"
 import { AlertFlagTags, AlertStateTag, Tag } from "@/components/Tag"
 import { Dot } from "@/components/ui"
 import { f1, fDateTime, fDuration } from "@/core/format"
-import { METER_SENDING, OP_TYPE, signLabel } from "@/core/labels"
+import { METER_STATUS, type MeterStatus, OP_TYPE, signLabel } from "@/core/labels"
+
+/** Mất tín hiệu trước; đang gửi số mà thuộc (đang hiệu lực) một DMA nghi rò rỉ thì "leak"; còn lại bình thường. */
+export function meterStatus(m: Meter | undefined, dmas: Dma[] | undefined): MeterStatus {
+  if (!m) return "ok"
+  if (m.sending === "no_data") return "no_data"
+  const leak = m.links.some((l) => !l.valid_to && dmas?.find((d) => d.dma_id === l.dma_id)?.map_status === "leak")
+  return leak ? "leak" : "ok"
+}
 
 /** Biểu tượng đồng hồ tổng (mSvg của demo). */
 export function MeterIcon({ color, ring, size = 22 }: { color: string; ring?: string; size?: number }) {
@@ -30,24 +38,41 @@ export function MeterIcon({ color, ring, size = 22 }: { color: string; ring?: st
 }
 
 /** Dòng đồng hồ tổng. dmaId: chỉ hiện chiều của DMA đó; không có thì hiện mọi DMA kèm chiều. */
-export function MeterRow({ m, dmaId, onClick }: { m: Meter; dmaId?: string; onClick: () => void }) {
+export function MeterRow({ m, dmaId, dmas, onClick }: { m: Meter; dmaId?: string; dmas?: Dma[]; onClick: () => void }) {
   const ok = m.sending === "ok"
   const links = m.links.filter((l) => !l.valid_to && (!dmaId || l.dma_id === dmaId))
   const sub = links.length
     ? links.map((l) => `${dmaId ? "" : `${l.dma_name} `}${signLabel(l.sign)}`.trim()).join(", ")
     : "--"
+  const old = !ok && m.last_q != null
   return (
     <button type="button" className="li mr2" onClick={onClick} style={{ width: "100%", textAlign: "left" }}>
       <span className="mb">
-        <MeterIcon color={METER_SENDING[m.sending].color} ring={m.has_recent_anomaly ? "var(--leak)" : undefined} />
+        <MeterIcon color={METER_STATUS[meterStatus(m, dmas)].color} />
       </span>
       <span className="t">
         <b>{m.name}</b>
-        <small>{sub}</small>
+        <small>
+          {sub}
+          {!ok && (
+            <>
+              <Dot />
+              {METER_STATUS.no_data.label}
+            </>
+          )}
+        </small>
       </span>
       <span className="vv">
-        <b>{ok && m.last_q != null ? f1(m.last_q) : "--"}</b>
-        <small>{ok ? "m³/h" : METER_SENDING.no_data.label}</small>
+        <b>{f1(m.last_q)}</b>
+        <small>
+          m³/h
+          {old && (
+            <>
+              <Dot />
+              {fDateTime(m.last_q_at)}
+            </>
+          )}
+        </small>
       </span>
     </button>
   )

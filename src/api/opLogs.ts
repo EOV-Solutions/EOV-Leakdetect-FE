@@ -4,7 +4,7 @@
  */
 
 import { getJson, sendJson } from "./client"
-import type { OpLog, OpLogInput, OpLogQuery, Uuid } from "./types"
+import type { OpLog, OpLogInput, OpLogQuery, OpLogUpdate, Uuid } from "./types"
 
 export const listOpLogs = (q: OpLogQuery = {}) =>
   getJson<OpLog[]>("/op-logs", {
@@ -15,8 +15,7 @@ export const listOpLogs = (q: OpLogQuery = {}) =>
 
 export const createOpLog = (input: OpLogInput) => sendJson<OpLog>("POST", "/op-logs", input)
 
-/** `version`: bản đang có, để BE báo 409 "op_log_updated" khi người khác vừa sửa. */
-export const updateOpLog = (op_log_id: Uuid, input: OpLogInput & { version?: number }) =>
+export const updateOpLog = (op_log_id: Uuid, input: OpLogUpdate) =>
   sendJson<OpLog>("PUT", `/op-logs/${op_log_id}`, input)
 
 export const cancelOpLog = (op_log_id: Uuid, reason: string) =>

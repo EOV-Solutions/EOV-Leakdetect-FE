@@ -37,6 +37,12 @@ export const fDateTimeY = (iso: string | null | undefined) => {
   const x = parts(iso)
   return `${x.d}/${x.m}/${x.y} ${x.h}:${x.mi}`
 }
+/** "15/12/2026" */
+export const fDateY = (iso: string | null | undefined) => {
+  if (!iso) return "--"
+  const x = parts(iso)
+  return `${x.d}/${x.m}/${x.y}`
+}
 /** "15/12" (nhận cả "YYYY-MM-DD") */
 export const fDate = (iso: string | null | undefined) => {
   if (!iso) return "--"
@@ -51,13 +57,27 @@ export const fTime = (iso: string | null | undefined) => {
   return `${x.h}:${x.mi}`
 }
 
-/** Giá trị cho <input type="datetime-local"> và ngược lại (giờ VN). */
+/** "05:10 15/12" */
+export const fTimeDate = (iso: string | null | undefined) => (iso ? `${fTime(iso)} ${fDate(iso)}` : "--")
+
+/** Giá trị cho DateTimeInput và ngược lại (giờ VN). */
 export const toLocalInput = (iso: string | null | undefined) => {
   if (!iso) return ""
   const x = parts(iso)
   return `${x.y}-${x.m}-${x.d}T${x.h}:${x.mi}`
 }
 export const fromLocalInput = (v: string) => (v ? `${v}:00+07:00` : "")
+
+/** Phần trăm có dấu: +44%, −10%, 0%. */
+export const fPct = (v: number | null | undefined) => {
+  if (v == null) return "--"
+  const n = Math.round(v)
+  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${nf0.format(Math.abs(n))}%`
+}
+
+/** Số phút: "45 phút", "3 giờ 15 phút". */
+export const fMinutes = (mi: number) =>
+  mi < 60 ? `${mi} phút` : `${Math.floor(mi / 60)} giờ${mi % 60 ? ` ${mi % 60} phút` : ""}`
 
 /** Khoảng thời gian: "2 giờ 30 phút", "3 ngày 4 giờ". */
 export function fDuration(fromIso: string, toIso: string) {

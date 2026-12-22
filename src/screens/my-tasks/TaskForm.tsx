@@ -1,15 +1,18 @@
 /** Form gửi hoặc sửa kết quả hiện trường (trong khung điện thoại). */
 
 import { useNavigate } from "@tanstack/react-router"
-import { useEffect, useMemo, useState } from "react"
-import { HttpError } from "@/api/client"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { errorMessage } from "@/api/client"
 import { useSubmitFieldReport, useUpdateFieldReport } from "@/api/queries"
-import type { FieldResult, Task } from "@/api/types"
+import { newClientRef } from "@/api/tasks"
+import type { FieldReportInput, FieldResult, Task } from "@/api/types"
+import { DateTimeInput } from "@/components/DateTimeInput"
 import { Icon } from "@/components/Icon"
 import { useToast } from "@/components/Toast"
 import { Field } from "@/components/ui"
 import { fromLocalInput, toLocalInput } from "@/core/format"
 import { FIELD_CAUSE, FIELD_ITEM, FIELD_RESULT, MATERIALS } from "@/core/labels"
+import { BAD_DATE, hasBadDate } from "@/screens/alerts/badDate"
 
 export function TaskForm({ task }: { task: Task }) {
   const navigate = useNavigate()
@@ -27,7 +30,11 @@ export function TaskForm({ task }: { task: Task }) {
   const [start, setStart] = useState(toLocalInput(old?.started_at))
   const [end, setEnd] = useState(toLocalInput(old?.ended_at))
   const [note, setNote] = useState(old?.note ?? "")
+  const [removed, setRemoved] = useState<string[]>([])
+  const kept = (old?.photos ?? []).map((p) => p.url).filter((u) => !removed.includes(u))
   const [files, setFiles] = useState<File[]>([])
+  // Gửi lại y nguyên thì giữ mã cũ (BE trả bản đã nhận); đổi nội dung thì là lần gửi khác.
+  const sent = useRef<{ key: string; files: File[]; ref: string } | null>(null)
   const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files])
   useEffect(
     () => () => {
@@ -38,9 +45,10 @@ export function TaskForm({ task }: { task: Task }) {
   const leak = result !== "no_leak"
   const back = () => navigate({ to: "/my-tasks", search: { id: a.alert_id } })
 
-  const send = () => {
+  const send = (e: React.MouseEvent<HTMLElement>) => {
+    if (hasBadDate(e)) return toast.error(BAD_DATE)
     if (leak && !cause) return toast.error("Chưa chọn nguyên nhân")
-    const input = {
+    const input: FieldReportInput = {
       result,
       item_code: leak ? item : null,
       cause_code: leak ? cause : null,
@@ -57,15 +65,15 @@ export function TaskForm({ task }: { task: Task }) {
         toast.ok("Đã gửi kết quả")
         back()
       },
-      onError: (e: unknown) =>
-        toast.error(
-          e instanceof HttpError && e.code === "report_locked"
-            ? "Kết quả đã khoá, không sửa được"
-            : "Chưa gửi được kết quả",
-        ),
+      onError: (e: unknown) => toast.error(errorMessage(e, "Chưa gửi được kết quả")),
     }
-    if (old) update.mutate({ report_id: old.report_id, input }, opt)
-    else submit.mutate({ alert_id: a.alert_id, input }, opt)
+    if (old) {
+      update.mutate({ report_id: old.report_id, input: { ...input, remove_photo_urls: removed } }, opt)
+      return
+    }
+    const key = JSON.stringify(input)
+    if (sent.current?.key !== key || sent.current.files !== files) sent.current = { key, files, ref: newClientRef() }
+    submit.mutate({ alert_id: a.alert_id, input: { ...input, client_ref: sent.current.ref } }, opt)
   }
 
   return (
@@ -127,16 +135,23 @@ export function TaskForm({ task }: { task: Task }) {
         )}
         <div className="f2">
           <Field label="Bắt đầu">
-            <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+            <DateTimeInput value={start} onChange={setStart} />
           </Field>
           <Field label="Kết thúc">
-            <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+            <DateTimeInput value={end} onChange={setEnd} />
           </Field>
         </div>
         <Field label="Ghi chú">
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         <div className="fph">
+          {kept.map((u) => (
+            <span key={u} className="pth" style={{ backgroundImage: `url('${u}')` }}>
+              <button type="button" className="ibtn" aria-label="Xoá ảnh" onClick={() => setRemoved([...removed, u])}>
+                ✕
+              </button>
+            </span>
+          ))}
           {urls.map((u, i) => (
             <span key={u} className="pth" style={{ backgroundImage: `url('${u}')` }}>
               <button

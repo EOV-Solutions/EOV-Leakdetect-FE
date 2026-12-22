@@ -4,11 +4,11 @@ import { Link } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
 import { useMapGeo, useMe, useMeters, useMyTasks } from "@/api/queries"
 import { DmaThumb } from "@/components/DmaThumb"
-import { boundsOf, DmaLayer, LeafletMap, MeterLayer } from "@/components/LeafletMap"
+import { boundsOf, DmaLayer, MapView, MeterLayer } from "@/components/MapView"
 import { PriorityTag } from "@/components/Tag"
 import { Dot } from "@/components/ui"
 import { f1, fDate } from "@/core/format"
-import { METER_SENDING } from "@/core/labels"
+import { METER_STATUS } from "@/core/labels"
 import { PhoneHeader } from "@/layout/PhoneShell"
 
 export function MobileMapScreen() {
@@ -46,7 +46,7 @@ export function MobileMapScreen() {
       .filter((g) => codes.has(g.meter_code))
       .map((g) => ({
         ...g,
-        color: METER_SENDING[meters?.find((m) => m.meter_code === g.meter_code)?.sending ?? "ok"].color,
+        color: METER_STATUS[meters?.find((m) => m.meter_code === g.meter_code)?.sending ?? "ok"].color,
       }))
   }, [geo, byDma, meters])
   const fit = useMemo(
@@ -64,10 +64,10 @@ export function MobileMapScreen() {
     <div className="phb flush">
       {me && <PhoneHeader me={me} />}
       <div className="fmapw">
-        <LeafletMap className="fmap" fit={fit} center={geo?.center} zoomControl={false}>
+        <MapView className="fmap" fit={fit} center={geo?.center} zoomControl={false}>
           <DmaLayer items={shapes} onClick={setSel} />
           <MeterLayer items={points} />
-        </LeafletMap>
+        </MapView>
         {a && t && (
           <div className="fsheet">
             <Link

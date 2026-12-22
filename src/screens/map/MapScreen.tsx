@@ -1,39 +1,27 @@
 /** Gói A. Màn Bản đồ /map (điều hành viên): bản đồ + khung bên phải. */
 
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { useMemo, useState } from "react"
-import { useAlerts, useDmas, useMapGeo, useMeter, useMeters, useSeries } from "@/api/queries"
+import { useMemo } from "react"
+import { useAlerts, useDmas, useMapGeo, useMeters } from "@/api/queries"
 import type { Dma, MapGeo, Meter } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
-import { IconButton } from "@/components/Icon"
-import { boundsOf, DmaLayer, LeafletMap, MeterLayer } from "@/components/LeafletMap"
-import { SeriesChart, SeriesLegend } from "@/components/SeriesChart"
-import { AlertFlagTags, AlertStateTag, DmaStatusTag, MeterSendingTag } from "@/components/Tag"
-import { Kpis, QueryState, Seg, Tabs } from "@/components/ui"
-import { daysAgo, f1, fDateTime, fTime } from "@/core/format"
-import { CHART_LEGEND, DMA_STATUS, INSUFFICIENT_REASON, METER_SENDING, signLabel } from "@/core/labels"
-import { AlertRow, MeterRow } from "./parts"
-
-/** Mốc "bây giờ" của biểu đồ: theo dữ liệu (phân tích hoặc số đo mới nhất), không theo giờ máy. */
-function useNowIso() {
-  const d = useDmas().data
-  const m = useMeters().data
-  return useMemo(() => {
-    const t = [...(d ?? []).map((x) => x.analysed_until), ...(m ?? []).map((x) => x.last_reading_at)].filter(
-      (x): x is string => !!x,
-    )
-    return t.length ? t.reduce((a, b) => (new Date(a) > new Date(b) ? a : b)) : null
-  }, [d, m])
-}
-
-const range = (now: string | null, days: number) =>
-  now ? { from: daysAgo(days, new Date(now).getTime()), to: now } : null
+import { boundsOf, DmaLayer, MapView, MeterLayer } from "@/components/MapView"
+import { AlertFlagTags, AlertStateTag, DmaStatusTag } from "@/components/Tag"
+import { Empty, QueryState } from "@/components/ui"
+import { f1, fDateTime } from "@/core/format"
+import { DMA_STATUS, EVENT_NUMBER, METER_STATUS } from "@/core/labels"
+import { AnalysisCharts, type Bounds, RangeBar, useRange } from "./charts"
+import { MeterPanel } from "./MeterPanel"
+import { AlertRow, MeterIcon, MeterRow, meterStatus } from "./parts"
+import { SideProvider, SideTools, useSidePanel } from "./side"
 
 export function MapScreen() {
   const { dma, meter } = useSearch({ from: "/_app/map" })
   const nav = useNavigate()
-  const geo = useMapGeo().data
-  const dmas = useDmas().data
+  const geoQ = useMapGeo()
+  const geo = geoQ.data
+  const dmasQ = useDmas()
+  const dmas = dmasQ.data
   const meters = useMeters().data
 
   const select = (s: { dma?: string; meter?: string }) => nav({ to: "/map", search: s })
@@ -55,14 +43,9 @@ export function MapScreen() {
     () =>
       (geo?.meters ?? []).map((g) => {
         const m = meters?.find((x) => x.meter_code === g.meter_code)
-        return {
-          ...g,
-          color: METER_SENDING[m?.sending ?? "ok"].color,
-          ring: m?.has_recent_anomaly ? "var(--leak)" : undefined,
-          selected: g.meter_code === meter,
-        }
+        return { ...g, color: METER_STATUS[meterStatus(m, dmas)].color, selected: g.meter_code === meter }
       }),
-    [geo, meters, meter],
+    [geo, meters, dmas, meter],
   )
 
   const fit = useMemo(() => {
@@ -82,62 +65,62 @@ export function MapScreen() {
   const meterName = (code: string) => meters?.find((m) => m.meter_code === code)?.name ?? code
   const dmaName = (id: string) => dmas?.find((d) => d.dma_id === id)?.name ?? ""
 
+  const side = useSidePanel()
+
   return (
-    <div className="mapwrap hue">
+    <div className="mapwrap hue" ref={side.wrapRef} style={side.style}>
       <div className="mapbox">
         <div className="slot">
-          <LeafletMap className="leaf" fit={fit} center={geo?.center}>
+          <MapView className="leaf" fit={fit} center={geo?.center}>
             <DmaLayer items={dmaItems} onClick={(id) => select({ dma: id })} tooltip={(id) => dmaName(id)} />
             <MeterLayer
               items={meterItems}
               onClick={(code) => select({ meter: code })}
               tooltip={(code) => meterName(code)}
             />
-          </LeafletMap>
+          </MapView>
         </div>
+        {geoQ.isError && <div className="maperr">Không tải được dữ liệu</div>}
         <div className="mfoot">
           <MapLegend />
         </div>
+        <div className="side-drag" onPointerDown={side.onDragStart} />
       </div>
-      <aside className="side">
-        {meter ? (
-          <MeterPanel code={meter} onClose={() => select({})} />
-        ) : dma ? (
-          <DmaPanel id={dma} geo={geo} onClose={() => select({})} />
-        ) : (
-          <DmaList dmas={dmas} geo={geo} onPick={(id) => select({ dma: id })} />
-        )}
-      </aside>
+      <SideProvider value={side.ctx}>
+        <aside className={`side${meter || dma ? " sidem" : ""}`}>
+          {meter ? (
+            <MeterPanel key={meter} code={meter} onClose={() => select({})} />
+          ) : dma ? (
+            <DmaPanel key={dma} id={dma} geo={geo} onClose={() => select({})} />
+          ) : (
+            <DmaList q={dmasQ} geo={geo} onPick={(id) => select({ dma: id })} />
+          )}
+        </aside>
+      </SideProvider>
     </div>
   )
 }
 
 function MapLegend() {
-  const dot = (c: string, ring?: string) => (
-    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-      {ring && <circle cx="12" cy="12" r="11" fill="none" stroke={ring} strokeWidth="2" />}
-      <circle cx="12" cy="12" r={ring ? 8.5 : 10} fill={c} stroke="#fff" strokeWidth="2" />
-    </svg>
-  )
   return (
-    <div className="legend">
-      <div className="lg-k">
+    <div className="legend lg2">
+      <div className="lg-row">
+        <span className="lg-h">Vùng DMA</span>
         {(["leak", "normal", "insufficient"] as const).map((k) => (
           <span className="lg-r" key={k}>
-            <i style={{ width: 14, height: 14, borderRadius: 4, background: DMA_STATUS[k].color, opacity: 0.55 }} />
+            <i className="lg-sw" style={{ background: DMA_STATUS[k].color }} />
             {DMA_STATUS[k].label}
           </span>
         ))}
-        {(["ok", "no_data"] as const).map((k) => (
+      </div>
+      <div className="lg-row">
+        <span className="lg-h">Đồng hồ tổng</span>
+        {(["leak", "ok", "no_data"] as const).map((k) => (
           <span className="lg-r" key={k}>
-            {dot(METER_SENDING[k].color)}
-            {METER_SENDING[k].label}
+            <MeterIcon color={METER_STATUS[k].color} size={16} />
+            {METER_STATUS[k].label}
           </span>
         ))}
-        <span className="lg-r">
-          {dot("var(--ok)", "var(--leak)")}
-          {CHART_LEGEND.anomaly}
-        </span>
       </div>
     </div>
   )
@@ -145,11 +128,11 @@ function MapLegend() {
 
 /** Khi chưa chọn gì: danh sách DMA. */
 function DmaList({
-  dmas,
+  q,
   geo,
   onPick,
 }: {
-  dmas: Dma[] | undefined
+  q: ReturnType<typeof useDmas>
   geo: MapGeo | undefined
   onPick: (id: string) => void
 }) {
@@ -157,7 +140,7 @@ function DmaList({
     <>
       <h2>Vùng DMA</h2>
       <div className="list" style={{ marginTop: 12 }}>
-        <QueryState q={{ data: dmas, isPending: !dmas, isError: false }}>
+        <QueryState q={q} empty={<Empty />}>
           {(list) =>
             list.map((d) => (
               <button
@@ -173,7 +156,7 @@ function DmaList({
                 />
                 <span className="t">
                   <b>{d.name}</b>
-                  <small>{d.meter_count} đồng hồ</small>
+                  <small>{d.meter_count} đồng hồ tổng</small>
                 </span>
                 <DmaStatusTag status={d.map_status} />
               </button>
@@ -191,43 +174,34 @@ function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; o
   const d = dmas.data?.find((x) => x.dma_id === id)
   const meters = useMeters(id)
   const alerts = useAlerts({ dma_id: id, filter: "all" })
-  const now = useNowIso()
-  const r = range(now, 60)
-  const night = useSeries(r ? { dma_id: id, grain: "night", ...r } : null)
-
   return (
     <>
       <div className="row">
         <h2 className="sp">{d?.name ?? ""}</h2>
-        <IconButton icon="close" label="Đóng" onClick={onClose} />
+        <SideTools onClose={onClose} />
       </div>
       <QueryState q={dmas}>
         {() =>
           d && (
-            <>
-              <div className="row" style={{ gap: 6, margin: "8px 0 4px" }}>
-                <DmaStatusTag status={d.map_status} />
-                {d.insufficient_reason && (
-                  <span className="mute small">{INSUFFICIENT_REASON[d.insufficient_reason]}</span>
-                )}
-              </div>
-              {d.analysed_until && <div className="crumb">Phân tích tới {fTime(d.analysed_until)}</div>}
-            </>
+            <div className="row" style={{ gap: 6, margin: "8px 0 4px" }}>
+              <DmaStatusTag status={d.map_status} />
+            </div>
           )
         }
       </QueryState>
 
       <div className="sec" style={{ marginTop: 16 }}>
-        Đồng hồ
+        Đồng hồ tổng
       </div>
       <div className="list mlist">
-        <QueryState q={meters} empty={<div className="empty">Không có</div>}>
+        <QueryState q={meters} empty={<Empty />}>
           {(list) =>
             list.map((m) => (
               <MeterRow
                 key={m.meter_code}
                 m={m}
                 dmaId={id}
+                dmas={dmas.data}
                 onClick={() => nav({ to: "/map", search: { meter: m.meter_code } })}
               />
             ))
@@ -238,7 +212,7 @@ function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; o
       <div className="sec" style={{ marginTop: 16 }}>
         Cảnh báo
       </div>
-      <QueryState q={alerts} empty={<div className="empty">Không có</div>}>
+      <QueryState q={alerts} empty={<Empty />}>
         {(list) => {
           const open = list.filter((a) => a.state !== "closed")
           const past = list.filter((a) => a.state === "closed")
@@ -261,11 +235,11 @@ function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; o
                       <b>{fDateTime(a.alerted_at)}</b>
                     </span>
                     <span>
-                      <small>Bắt đầu nghi rò</small>
+                      <small>Bắt đầu nghi rò rỉ</small>
                       <b>{fDateTime(a.leak_started_at)}</b>
                     </span>
                     <span>
-                      <small>Lưu lượng dư</small>
+                      <small>{EVENT_NUMBER.excess}</small>
                       <b style={{ color: "var(--leak)" }}>
                         {a.latest_excess_m3h != null ? `+${f1(a.latest_excess_m3h)} m³/h` : "--"}
                       </b>
@@ -291,158 +265,27 @@ function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; o
         }}
       </QueryState>
 
-      <div className="sec" style={{ marginTop: 16 }}>
-        {CHART_LEGEND.night}
-      </div>
-      <QueryState q={night}>
-        {(s) => (
-          <>
-            <SeriesChart series={s} height={170} ariaLabel={CHART_LEGEND.night} />
-            <SeriesLegend series={s} />
-          </>
-        )}
-      </QueryState>
+      {d && !meters.isPending && <DmaCharts d={d} meters={meters.data ?? []} />}
     </>
   )
 }
 
-type MeterTab = "info" | "an"
-
-function MeterPanel({ code, onClose }: { code: string; onClose: () => void }) {
-  const nav = useNavigate()
-  const q = useMeter(code)
-  const [tab, setTab] = useState<MeterTab>("info")
-  const m = q.data
-  return (
-    <>
-      <div className="row">
-        <h2 className="sp">{m?.name ?? ""}</h2>
-        <IconButton icon="close" label="Đóng" onClick={onClose} />
-      </div>
-      <QueryState q={q}>
-        {(m) => (
-          <>
-            <div className="crumb">
-              {m.links
-                .filter((l) => !l.valid_to)
-                .map((l, i) => (
-                  <span key={l.link_id}>
-                    {i > 0 && ", "}
-                    <a
-                      href={`/map?dma=${l.dma_id}`}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        nav({ to: "/map", search: { dma: l.dma_id } })
-                      }}
-                    >
-                      {l.dma_name}
-                    </a>
-                    {` ${signLabel(l.sign)}`}
-                  </span>
-                ))}
-            </div>
-            <div className="row" style={{ marginBottom: 8 }}>
-              <MeterSendingTag sending={m.sending} />
-            </div>
-            <Tabs
-              value={tab}
-              onChange={setTab}
-              items={[
-                ["info", "Thông tin"],
-                ["an", "Phân tích"],
-              ]}
-            />
-            {tab === "info" ? <MeterInfo m={m} /> : <MeterAnalysis code={code} />}
-          </>
-        )}
-      </QueryState>
-    </>
-  )
+/** Mốc xem của vùng: số đo đầu và cuối của các đồng hồ trong vùng; chưa có thì theo lần phân tích cuối. */
+function boundsOfDma(d: Dma, meters: Meter[]): Bounds {
+  const times = (xs: (string | null)[]) =>
+    xs.filter((x): x is string => !!x).sort((a, b) => Date.parse(a) - Date.parse(b))
+  return {
+    first: times(meters.map((m) => m.first_reading_at))[0] ?? null,
+    last: times([d.analysed_until, ...meters.map((m) => m.last_reading_at)]).at(-1) ?? null,
+  }
 }
 
-function MeterInfo({ m }: { m: Meter }) {
+function DmaCharts({ d, meters }: { d: Dma; meters: Meter[] }) {
+  const [r, set] = useRange(boundsOfDma(d, meters))
   return (
     <>
-      <div style={{ marginTop: 12 }}>
-        <Kpis
-          items={[
-            { label: "Lưu lượng", value: f1(m.last_q), unit: "m³/h" },
-            { label: "Áp lực", value: f1(m.last_p), unit: "m" },
-            { label: "Giờ", value: fDateTime(m.last_reading_at) },
-          ]}
-        />
-      </div>
-      <div className="box">
-        <dl className="kv">
-          {m.links
-            .filter((l) => !l.valid_to)
-            .map((l) => (
-              <Row key={l.dma_id} k={l.dma_name} v={signLabel(l.sign)} />
-            ))}
-        </dl>
-      </div>
-    </>
-  )
-}
-
-const Row = ({ k, v }: { k: string; v: string }) => (
-  <>
-    <dt>{k}</dt>
-    <dd>{v}</dd>
-  </>
-)
-
-function MeterAnalysis({ code }: { code: string }) {
-  const now = useNowIso()
-  const [nights, setNights] = useState<30 | 60>(60)
-  const rn = range(now, nights)
-  const r7 = range(now, 7)
-  const night = useSeries(rn ? { meter_code: code, grain: "night", ...rn } : null)
-  const min15 = useSeries(r7 ? { meter_code: code, grain: "15m", ...r7 } : null)
-  const pressure = useSeries(r7 ? { meter_code: code, grain: "15m", quantity: "pressure", ...r7 } : null)
-  return (
-    <>
-      <div className="row" style={{ margin: "12px 0 6px" }}>
-        <b className="sp">{CHART_LEGEND.night}</b>
-        <Seg
-          value={String(nights) as "30" | "60"}
-          onChange={(k) => setNights(k === "30" ? 30 : 60)}
-          items={[
-            ["30", "30 đêm"],
-            ["60", "60 đêm"],
-          ]}
-        />
-      </div>
-      <QueryState q={night}>
-        {(s) => (
-          <>
-            <SeriesChart series={s} height={170} ariaLabel={CHART_LEGEND.night} />
-            <SeriesLegend series={s} />
-          </>
-        )}
-      </QueryState>
-      <div className="sec" style={{ marginTop: 16 }}>
-        Lưu lượng 15 phút
-      </div>
-      <QueryState q={min15}>
-        {(s) => (
-          <>
-            <SeriesChart series={s} height={180} ariaLabel="Lưu lượng 15 phút" />
-            <SeriesLegend series={s} />
-          </>
-        )}
-      </QueryState>
-      <div className="sec" style={{ marginTop: 16 }}>
-        Áp lực (m)
-      </div>
-      <QueryState q={pressure}>
-        {(s) => (
-          <>
-            <SeriesChart series={s} height={150} plain ariaLabel="Áp lực" />
-            <SeriesLegend series={s} plain />
-          </>
-        )}
-      </QueryState>
+      <RangeBar r={r} set={set} />
+      <AnalysisCharts target={{ dma_id: d.dma_id }} r={r} />
     </>
   )
 }

@@ -6,9 +6,17 @@ const str = (v: unknown) => (typeof v === "number" ? String(v) : typeof v === "s
 const oneOf = <K extends string>(v: unknown, ks: readonly K[]) => (ks.includes(v as K) ? (v as K) : undefined)
 const flag = (v: unknown) => (v === true || v === "1" || v === 1 ? true : undefined)
 
-/** /map: DMA hoặc đồng hồ đang chọn. */
-export type MapSearch = { dma?: string; meter?: string }
-export const MAP_SEARCH = (s: Record<string, unknown>): MapSearch => ({ dma: str(s.dma), meter: str(s.meter) })
+/** /map: DMA hoặc đồng hồ đang chọn; khoảng xem số đo của đồng hồ: nút nhanh r (ngày) hoặc from–to. */
+export const RANGE_PRESETS = ["1", "7", "30"] as const
+export type MapRangePreset = (typeof RANGE_PRESETS)[number]
+export type MapSearch = { dma?: string; meter?: string; r?: MapRangePreset; from?: string; to?: string }
+export const MAP_SEARCH = (s: Record<string, unknown>): MapSearch => ({
+  dma: str(s.dma),
+  meter: str(s.meter),
+  r: oneOf(str(s.r), RANGE_PRESETS),
+  from: str(s.from),
+  to: str(s.to),
+})
 
 /** /alerts: cảnh báo đang mở xem, bộ lọc danh sách. */
 export type AlertsSearch = { id?: string; f?: AlertListFilter }

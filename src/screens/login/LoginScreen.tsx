@@ -1,4 +1,9 @@
-/** Gói C (làm đẹp). Đăng nhập tối thiểu, đã chạy được với dữ liệu giả. */
+/** Trang đăng nhập /login. */
+
+import "@fontsource/be-vietnam-pro/400.css"
+import "@fontsource/be-vietnam-pro/500.css"
+import "@fontsource/be-vietnam-pro/600.css"
+import "@fontsource/be-vietnam-pro/700.css"
 
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -6,14 +11,17 @@ import { type FormEvent, useState } from "react"
 import { login } from "@/api/auth"
 import { HttpError } from "@/api/client"
 import { homeOf, qk } from "@/api/queries"
+import { IconButton } from "@/components/Icon"
 import { useToast } from "@/components/Toast"
 import { Field } from "@/components/ui"
-import { Brand } from "@/layout/Brand"
+import { Logo } from "@/layout/Brand"
 import "./login.css"
+import { PipeArt } from "./PipeArt"
 
 export function LoginScreen() {
   const [email, setUsername] = useState("")
   const [password, setPassword] = useState("")
+  const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const toast = useToast()
   const qc = useQueryClient()
@@ -45,30 +53,45 @@ export function LoginScreen() {
 
   return (
     <main className="login">
-      <form onSubmit={submit} noValidate>
-        <Brand />
-        <h2>Đăng nhập</h2>
-        <Field label="Email">
-          <input
-            autoComplete="username"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={email}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        </Field>
-        <Field label="Mật khẩu">
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </Field>
-        <button type="submit" className="pri" disabled={busy}>
-          Đăng nhập
-        </button>
-      </form>
+      <section className="lhero">
+        <PipeArt />
+        <p className="lname">EOV LeakDetect</p>
+      </section>
+      <section className="lform">
+        <form onSubmit={submit} noValidate>
+          <Logo />
+          <h1>Đăng nhập</h1>
+          <Field label="Email">
+            <input
+              type="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={email}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </Field>
+          <Field label="Mật khẩu">
+            <span className="lpw">
+              <input
+                type={show ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <IconButton
+                type="button"
+                icon={show ? "eyeOff" : "eye"}
+                label={show ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                onClick={() => setShow(!show)}
+              />
+            </span>
+          </Field>
+          <button type="submit" className="pri" disabled={busy}>
+            Đăng nhập
+          </button>
+        </form>
+      </section>
     </main>
   )
 }

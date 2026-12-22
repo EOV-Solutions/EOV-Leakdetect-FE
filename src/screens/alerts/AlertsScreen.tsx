@@ -8,7 +8,7 @@ import { DmaThumb } from "@/components/DmaThumb"
 import { Icon, type IconName } from "@/components/Icon"
 import { AlertFlagTags, EventStatusTag, PriorityTag, Tag } from "@/components/Tag"
 import { Card, Dot, Empty, FilterChips, Kv, QueryState, Ring, Seg } from "@/components/ui"
-import { f1, fDate, fDateTime, fDateTimeY } from "@/core/format"
+import { f0, fDate, fDateTime, fDateTimeY, fSigned } from "@/core/format"
 import {
   ALERT_FILTER,
   ALERT_FLAG,
@@ -23,6 +23,7 @@ import {
 } from "@/core/labels"
 import { AssignCard, CloseCard, ConclusionCard, PriorityCard } from "./AlertActions"
 import { AlertCharts } from "./AlertCharts"
+import { EventNumbers } from "./EventNumbers"
 import { FieldReportView } from "./FieldReportView"
 
 const FILTERS: AlertListFilter[] = ["open", "overdue", "closed", "all"]
@@ -59,24 +60,26 @@ export function AlertsScreen() {
   return (
     <div className="alerts">
       <Card title="Cảnh báo" className="alst">
-        <div className="mstat">
-          <Ring
-            total={cnt("all")}
-            label="cảnh báo"
-            selected={filter === "all" ? null : filter}
-            parts={[
-              { key: "open", value: open - over, color: FILTER_COLOR.open },
-              { key: "overdue", value: over, color: FILTER_COLOR.overdue },
-              { key: "closed", value: cnt("closed"), color: FILTER_COLOR.closed },
-            ]}
-          />
-          <FilterChips
-            single
-            value={filter}
-            onChange={(k) => go({ f: k ?? "all" })}
-            items={FILTERS.map((k) => ({ key: k, label: ALERT_FILTER[k], count: cnt(k), color: FILTER_COLOR[k] }))}
-          />
-        </div>
+        {all.data && !all.isError && (
+          <div className="mstat">
+            <Ring
+              total={cnt("all")}
+              label="cảnh báo"
+              selected={filter === "all" ? null : filter}
+              parts={[
+                { key: "open", value: open - over, color: FILTER_COLOR.open },
+                { key: "overdue", value: over, color: FILTER_COLOR.overdue },
+                { key: "closed", value: cnt("closed"), color: FILTER_COLOR.closed },
+              ]}
+            />
+            <FilterChips
+              single
+              value={filter}
+              onChange={(k) => go({ f: k ?? "all" })}
+              items={FILTERS.map((k) => ({ key: k, label: ALERT_FILTER[k], count: cnt(k), color: FILTER_COLOR[k] }))}
+            />
+          </div>
+        )}
         <div className="list mlist">
           <QueryState q={all}>
             {() =>
@@ -156,8 +159,8 @@ function AlertRow({
         </small>
       </span>
       <span className="vv">
-        <b>{a.latest_excess_m3h != null ? `+${f1(a.latest_excess_m3h)}` : "--"}</b>
-        <small>m³/h</small>
+        <b>{a.latest_excess_m3h != null ? fSigned(a.latest_excess_m3h) : f0(a.latest_lost_m3)}</b>
+        <small>{a.latest_excess_m3h != null || a.latest_lost_m3 == null ? "m³/h" : "m³"}</small>
       </span>
     </div>
   )
@@ -175,15 +178,16 @@ function AlertDetailView({ id }: { id: string }) {
 function Body({ a }: { a: AlertDetail }) {
   const navigate = useNavigate()
   const [closing, setClosing] = useState(false)
-  const [pick, setPick] = useState(a.meters[0]?.meter_code ?? "")
-  const meterCode = a.meters.some((m) => m.meter_code === pick) ? pick : (a.meters[0]?.meter_code ?? "")
+  // Vùng nhiều đồng hồ: AI phân tích theo lưu lượng cả vùng, nên mở đầu bằng biểu đồ của vùng.
+  const [pick, setPick] = useState("")
+  const meterCode = a.meters.length === 1 ? a.meters[0].meter_code : pick
   const closed = a.state === "closed"
   const st = ALERT_STATE[a.state]
   const overdue = a.flags.includes("overdue")
   const lastSeq = Math.max(0, ...a.events.map((e) => e.seq_no))
   const meta: [IconName, string, string, string | null, string | null][] = [
     ["clock", "Thời điểm cảnh báo", fDateTime(a.alerted_at), null, null],
-    ["flag", "Bắt đầu nghi rò", fDateTime(a.leak_started_at), "var(--leak)", lastSeq > 1 ? `Lần ${lastSeq}` : null],
+    ["flag", "Bắt đầu nghi rò rỉ", fDateTime(a.leak_started_at), "var(--leak)", lastSeq > 1 ? `Lần ${lastSeq}` : null],
     [
       "team",
       "Đội nhận xử lý",
@@ -241,7 +245,10 @@ function Body({ a }: { a: AlertDetail }) {
                   <Seg
                     value={meterCode}
                     onChange={setPick}
-                    items={a.meters.map((m) => [m.meter_code, `${m.name} · ${signLabel(m.sign)}`])}
+                    items={[
+                      ["", a.dma_name],
+                      ...a.meters.map((m): [string, string] => [m.meter_code, `${m.name} · ${signLabel(m.sign)}`]),
+                    ]}
                   />
                 </div>
               )}
@@ -265,11 +272,9 @@ function Body({ a }: { a: AlertDetail }) {
               </div>
             </div>
           )}
-          {!closed && (a.state === "unassigned" || a.state === "reported" || a.state === "concluded") && (
-            <AssignCard key={a.updated_at} a={a} />
-          )}
+          {!closed && <AssignCard key={`${a.state}${a.team_id}${a.due_date}`} a={a} />}
           {!closed && <PriorityCard a={a} />}
-          {!closed && a.state !== "unassigned" && <ConclusionCard key={a.updated_at} a={a} />}
+          {(a.state === "reported" || a.state === "concluded") && <ConclusionCard key={a.conclusion?.saved_at} a={a} />}
           {closed && a.closure && (
             <Card title="Đã đóng">
               <Kv
@@ -325,6 +330,7 @@ function Body({ a }: { a: AlertDetail }) {
                         {fDateTime(o.start_at)} → {fDateTime(o.end_at)}
                       </small>
                     </span>
+                    {o.cancelled && <Tag color="var(--gap)">Đã huỷ</Tag>}
                   </div>
                 ))}
               </div>
@@ -335,6 +341,12 @@ function Body({ a }: { a: AlertDetail }) {
               {a.history.map((h) => (
                 <div key={`${h.at}${h.text}`} className={h.system ? "sys" : ""}>
                   <b>{fDateTime(h.at)}</b> {h.text}
+                  {h.by && (
+                    <span className="mute">
+                      <Dot />
+                      {h.by}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -345,10 +357,15 @@ function Body({ a }: { a: AlertDetail }) {
   )
 }
 
+const fEnd = (e: LeakEvent) => {
+  const end = e.ended_at ?? e.retracted_at
+  return end ? fDateTime(end) : "nay"
+}
+
 function Events({ events }: { events: LeakEvent[] }) {
   const list = [...events].sort((x, y) => y.seq_no - x.seq_no)
   return (
-    <Card title="Các lần nghi rò" extra={<span className="mute small">{events.length} lần</span>}>
+    <Card title="Các lần nghi rò rỉ" extra={<span className="mute small">{events.length} lần</span>}>
       <div className="evl">
         {list.map((e) => {
           const gone = e.status === "RETRACTED"
@@ -372,20 +389,17 @@ function Events({ events }: { events: LeakEvent[] }) {
               <span className="t" style={gone ? { textDecoration: "line-through" } : undefined}>
                 <b>Lần {e.seq_no}</b>
                 <small>
-                  {fDateTime(e.started_at_est)} → {e.ended_at ? fDateTime(e.ended_at) : "nay"}
+                  {fDateTime(e.started_at_est)} → {fEnd(e)}
                   <Dot />
                   Báo lúc {fDateTime(e.detected_at)}
                 </small>
                 {lines.map((l) => (
                   <small key={l}>{l}</small>
                 ))}
+                <EventNumbers e={e} />
               </span>
               {e.kind !== "LEAK" && <Tag color="var(--gap)">{EVENT_KIND[e.kind]}</Tag>}
               {e.op_log_overlap.length > 0 && <Tag color="var(--ochre)">Trùng nhật ký vận hành</Tag>}
-              <span className="vv">
-                <b>{e.excess_m3h != null ? `+${f1(e.excess_m3h)}` : "--"}</b>
-                <small>m³/h</small>
-              </span>
               <EventStatusTag status={e.status} />
             </div>
           )

@@ -1,8 +1,8 @@
 /**
  * Khối dựng chung theo lớp CSS của demo (styles/demo.css). Màn dùng các khối này, không tự viết lại.
  *
- *   <Card title="Các lần nghi rò" extra={<span className="mute small">2 lần</span>}>…</Card>
- *   <Kpis items={[{ label: "Lưu lượng dư", value: "+6,4", unit: "m³/h", color: "var(--leak)" }]} />
+ *   <Card title="Các lần nghi rò rỉ" extra={<span className="mute small">2 lần</span>}>…</Card>
+ *   <Kpis items={[{ label: "Lưu lượng vượt mức", value: "+6,4", unit: "m³/h", color: "var(--leak)" }]} />
  *   <Kv rows={[["Đội", "Đội dò rò 1"], ["Hạn", "18/12"]]} />
  *   <Tabs value={tab} onChange={setTab} items={[["ov", "Tổng quan"], ["an", "Phân tích"]]} />
  *   <FilterChips value={f} onChange={setF} items={[{ key: "open", label: "Đang mở", count: 4, color: "var(--leak)" }]} />

@@ -7,7 +7,7 @@ import type { DmaMapStatus, MapGeo, Overview } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
 import { DmaStatusTag } from "@/components/Tag"
 import { Card, FilterChips, QueryState, Ring } from "@/components/ui"
-import { ALERT_FLAG, ALERT_STATE, DMA_STATUS, METER_SENDING } from "@/core/labels"
+import { ALERT_FLAG, ALERT_STATE, DMA_STATUS, METER_STATUS, NOTIFICATION_KIND } from "@/core/labels"
 import { AlertRow, MeterRow, OpRow } from "../map/parts"
 
 export function OverviewScreen() {
@@ -23,7 +23,7 @@ export function OverviewScreen() {
               <ByMonth o={o} />
               <DmaCard geo={geo} />
             </div>
-            <Side nowIso={o.analysed_until} geo={geo} />
+            <Side geo={geo} />
           </div>
         </>
       )}
@@ -49,15 +49,16 @@ function Top({ o }: { o: Overview }) {
       value: o.alerts.close_suggested,
     },
   ]
-  const dmaKeys: DmaMapStatus[] = ["leak", "insufficient", "normal"]
+  const dmaKeys: DmaMapStatus[] = ["leak", "normal", "insufficient"]
   const mParts = [
-    { key: "sending", label: METER_SENDING.ok.label, color: METER_SENDING.ok.color, value: o.meters.sending },
-    { key: "no_data", label: METER_SENDING.no_data.label, color: METER_SENDING.no_data.color, value: o.meters.no_data },
+    { key: "leak", ...METER_STATUS.leak, value: o.meters.leak },
+    { key: "ok", ...METER_STATUS.ok, value: o.meters.sending - o.meters.leak },
+    { key: "no_data", ...METER_STATUS.no_data, value: o.meters.no_data },
   ]
   return (
     <div className="ovtop">
       <Card
-        title="Cảnh báo nghi rò"
+        title="Cảnh báo nghi rò rỉ"
         extra={
           <Link className="lnk" to="/alerts" search={{ f: "all" }}>
             Xem tất cả ›
@@ -100,7 +101,7 @@ function Top({ o }: { o: Overview }) {
           />
         </div>
       </Card>
-      <Card title="Đồng hồ" extra={<span className="mute small">{o.meters.total} đồng hồ</span>}>
+      <Card title="Đồng hồ tổng" extra={<span className="mute small">{o.meters.total} đồng hồ tổng</span>}>
         <div className="mstat">
           <Ring
             parts={mParts.map((p) => ({ key: p.key, value: p.value, color: p.color }))}
@@ -110,15 +111,7 @@ function Top({ o }: { o: Overview }) {
           <FilterChips
             value={null}
             onChange={() => nav({ to: "/map", search: {} })}
-            items={[
-              ...mParts.map((p) => ({ key: p.key, label: p.label, count: p.value, color: p.color })),
-              {
-                key: "alert",
-                label: DMA_STATUS.leak.label,
-                count: o.meters.with_open_alert,
-                color: DMA_STATUS.leak.color,
-              },
-            ]}
+            items={mParts.map((p) => ({ key: p.key, label: p.label, count: p.value, color: p.color }))}
           />
         </div>
       </Card>
@@ -129,7 +122,7 @@ function Top({ o }: { o: Overview }) {
 function ByMonth({ o }: { o: Overview }) {
   const mx = Math.max(1, ...o.by_month.flatMap((m) => [m.opened, m.closed]))
   const rows = (label: string, v: number, c: string) => (
-    <div className="rbar" style={{ margin: "3px 0", gridTemplateColumns: "minmax(0,60px) minmax(0,1fr) auto" }}>
+    <div className="mbar" style={{ margin: "3px 0", gridTemplateColumns: "minmax(0,60px) minmax(0,1fr) auto" }}>
       <span>{label}</span>
       <span className="tr">
         <i style={{ width: `${(v / mx) * 100}%`, background: c }} />
@@ -148,7 +141,7 @@ function ByMonth({ o }: { o: Overview }) {
       <div className="lg" style={{ marginTop: 6 }}>
         <span>
           <i style={{ background: "var(--leak)" }} />
-          Đang mở
+          {NOTIFICATION_KIND.new_alert}
         </span>
         <span>
           <i style={{ background: "var(--gap)" }} />
@@ -175,7 +168,7 @@ function DmaCard({ geo }: { geo: MapGeo | undefined }) {
       <FilterChips
         value={f}
         onChange={setF}
-        items={(["leak", "insufficient", "normal"] as const).map((k) => ({
+        items={(["leak", "normal", "insufficient"] as const).map((k) => ({
           key: k,
           label: DMA_STATUS[k].label,
           count: cnt(k),
@@ -205,7 +198,7 @@ function DmaCard({ geo }: { geo: MapGeo | undefined }) {
                 />
                 <span className="t">
                   <b>{d.name}</b>
-                  <small>{d.meter_count} đồng hồ</small>
+                  <small>{d.meter_count} đồng hồ tổng</small>
                 </span>
                 <span className="dmt">
                   {d.open_alert_no && <span className="tag t-leak">{d.open_alert_no}</span>}
@@ -220,12 +213,12 @@ function DmaCard({ geo }: { geo: MapGeo | undefined }) {
   )
 }
 
-function Side({ nowIso, geo }: { nowIso: string | null; geo: MapGeo | undefined }) {
+function Side({ geo }: { geo: MapGeo | undefined }) {
   const nav = useNavigate()
   const alerts = useAlerts({ filter: "open" })
   const ops = useOpLogs()
   const meters = useMeters()
-  const nowMs = nowIso ? new Date(nowIso).getTime() : 0
+  const nowMs = Date.now()
   const bad = (meters.data ?? []).filter((m) => m.sending === "no_data")
   const recent = (ops.data ?? [])
     .filter((o) => !o.cancelled)
@@ -254,7 +247,7 @@ function Side({ nowIso, geo }: { nowIso: string | null; geo: MapGeo | undefined 
           </QueryState>
         </div>
       </Card>
-      <Card title="Đồng hồ không gửi số" extra={<span className="mute small">{bad.length}</span>}>
+      <Card title="Đồng hồ tổng mất tín hiệu" extra={<span className="mute small">{bad.length}</span>}>
         <div className="list mlist">
           <QueryState q={meters}>
             {() =>

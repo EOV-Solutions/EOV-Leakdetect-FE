@@ -1,8 +1,9 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { type CSSProperties, useState } from "react"
-import { HttpError } from "@/api/client"
+import { errorMessage } from "@/api/client"
 import { useCancelOpLog, useCreateOpLog, useDmas, useMeters, useOpLogs, useUpdateOpLog } from "@/api/queries"
 import type { OpLog, OpLogInput, OpType } from "@/api/types"
+import { DateTimeInput } from "@/components/DateTimeInput"
 import { Icon, IconButton } from "@/components/Icon"
 import { Modal } from "@/components/Modal"
 import { Tag } from "@/components/Tag"
@@ -10,11 +11,13 @@ import { useToast } from "@/components/Toast"
 import { Card, Empty, Field, Kpis, QueryState } from "@/components/ui"
 import { fDateTime, fDuration, fromLocalInput, toLocalInput } from "@/core/format"
 import { OP_TYPE } from "@/core/labels"
+import { BAD_DATE, hasBadDate } from "@/screens/alerts/badDate"
 
 const TYPES = Object.keys(OP_TYPE) as OpType[]
 
 type Draft = {
   id: string | null
+  version: number
   op_type: OpType
   start: string
   end: string
@@ -25,6 +28,7 @@ type Draft = {
 
 const emptyDraft = (): Draft => ({
   id: null,
+  version: 0,
   op_type: "flushing",
   start: toLocalInput(new Date().toISOString()),
   end: "",
@@ -129,7 +133,11 @@ export function OpLogsScreen() {
                   </select>
                 </div>
               </div>
-              {draft && <OpForm draft={draft} setDraft={setDraft} dmaList={dmas.data ?? []} />}
+              {draft && (
+                <QueryState q={dmas}>
+                  {(ds) => <OpForm key={draft.id} draft={draft} setDraft={setDraft} dmaList={ds} />}
+                </QueryState>
+              )}
               <Card>
                 {list.length === 0 ? (
                   <Empty>Không có nhật ký</Empty>
@@ -143,7 +151,7 @@ export function OpLogsScreen() {
                           <th>Kết thúc</th>
                           <th>Thời lượng</th>
                           <th>DMA</th>
-                          <th>Đồng hồ</th>
+                          <th>Đồng hồ tổng</th>
                           <th>Ghi chú</th>
                           <th>Người ghi</th>
                           <th />
@@ -208,6 +216,7 @@ export function OpLogsScreen() {
                                     onClick={() =>
                                       setDraft({
                                         id: o.op_log_id,
+                                        version: o.version,
                                         op_type: o.op_type,
                                         start: toLocalInput(o.start_at),
                                         end: toLocalInput(o.end_at),
@@ -263,7 +272,8 @@ function OpForm({
   const mm = (meters.data ?? []).filter((m) => m.links.some((l) => draft.dma_ids.includes(l.dma_id)))
   const busy = create.isPending || update.isPending
 
-  const save = async () => {
+  const save = async (e: React.MouseEvent<HTMLElement>) => {
+    if (hasBadDate(e)) return toast.error(BAD_DATE)
     if (!draft.start || !draft.end) return toast.error("Nhập giờ bắt đầu và giờ kết thúc")
     if (draft.end <= draft.start) return toast.error("Giờ kết thúc phải sau giờ bắt đầu")
     if (!draft.dma_ids.length) return toast.error("Chọn ít nhất một DMA")
@@ -276,16 +286,12 @@ function OpForm({
       note: draft.note.trim(),
     }
     try {
-      if (draft.id) await update.mutateAsync({ id: draft.id, input })
+      if (draft.id) await update.mutateAsync({ id: draft.id, input: { ...input, version: draft.version } })
       else await create.mutateAsync(input)
       toast.ok(draft.id ? "Đã lưu nhật ký" : "Đã thêm nhật ký")
       setDraft(null)
     } catch (e) {
-      toast.error(
-        e instanceof HttpError && e.code === "op_log_locked"
-          ? "Nhật ký đã khoá, không sửa được"
-          : "Chưa lưu được nhật ký",
-      )
+      toast.error(errorMessage(e, "Chưa lưu được nhật ký"))
     }
   }
 
@@ -307,10 +313,10 @@ function OpForm({
           </select>
         </Field>
         <Field label="Bắt đầu">
-          <input type="datetime-local" value={draft.start} onChange={(e) => set({ start: e.target.value })} />
+          <DateTimeInput required value={draft.start} onChange={(start) => set({ start })} />
         </Field>
         <Field label="Kết thúc">
-          <input type="datetime-local" value={draft.end} onChange={(e) => set({ end: e.target.value })} />
+          <DateTimeInput required value={draft.end} onChange={(end) => set({ end })} />
         </Field>
       </div>
       <Field label="DMA">
@@ -341,8 +347,13 @@ function OpForm({
           </select>
         </div>
       </Field>
+      {meters.isError && (
+        <Field label="Đồng hồ tổng">
+          <div className="empty">Không tải được dữ liệu</div>
+        </Field>
+      )}
       {mm.length > 0 && (
-        <Field label="Đồng hồ">
+        <Field label="Đồng hồ tổng">
           <div className="pick">
             {mm.map((m) => {
               const on = draft.meter_codes.includes(m.meter_code)
@@ -393,11 +404,7 @@ function CancelDialog({ log, onClose }: { log: OpLog; onClose: () => void }) {
       toast.ok("Đã huỷ nhật ký")
       onClose()
     } catch (e) {
-      toast.error(
-        e instanceof HttpError && e.code === "op_log_locked"
-          ? "Nhật ký đã khoá, không huỷ được"
-          : "Chưa huỷ được nhật ký",
-      )
+      toast.error(errorMessage(e, "Chưa huỷ được nhật ký"))
     }
   }
   return (

@@ -1,13 +1,22 @@
 /**
  * Nhãn (lớp .tag của demo). Màu lấy từ core/labels.ts.
  *
- *   <Tag color="var(--leak)">Nghi rò</Tag>
+ *   <Tag color="var(--leak)">Nghi rò rỉ</Tag>
  *   <AlertStateTag state={a.state} />  <AlertFlagTags flags={a.flags} />  <PriorityTag priority={a.priority} />
  */
 
 import type { CSSProperties, ReactNode } from "react"
-import type { AlertFlag, AlertState, DmaMapStatus, EventStatus, MeterSending, OpType, Priority } from "@/api/types"
-import { ALERT_FLAG, ALERT_STATE, DMA_STATUS, EVENT_STATUS, METER_SENDING, OP_TYPE, PRIORITY } from "@/core/labels"
+import type { AlertFlag, AlertState, DmaMapStatus, EventStatus, OpType, Priority } from "@/api/types"
+import {
+  ALERT_FLAG,
+  ALERT_STATE,
+  DMA_STATUS,
+  EVENT_STATUS,
+  METER_STATUS,
+  type MeterStatus,
+  OP_TYPE,
+  PRIORITY,
+} from "@/core/labels"
 
 /** Nhãn màu tuỳ ý (như tagc() của demo). */
 export function Tag({ color, children, title }: { color: string; children: ReactNode; title?: string }) {
@@ -45,8 +54,8 @@ export const EventStatusTag = ({ status }: { status: EventStatus }) => (
   <Tag color={EVENT_STATUS[status].color}>{EVENT_STATUS[status].label}</Tag>
 )
 
-export const MeterSendingTag = ({ sending }: { sending: MeterSending }) => (
-  <Tag color={METER_SENDING[sending].color}>{METER_SENDING[sending].label}</Tag>
+export const MeterStatusTag = ({ status }: { status: MeterStatus }) => (
+  <Tag color={METER_STATUS[status].color}>{METER_STATUS[status].label}</Tag>
 )
 
 /** Loại nhật ký vận hành: chấm màu + chữ (lớp .opty của demo). */

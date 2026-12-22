@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useDmas, useMarkAllRead, useMeters, useNotifications } from "@/api/queries"
 import { Icon, IconButton } from "@/components/Icon"
 import { fDateTime } from "@/core/format"
+import { matches } from "@/core/text"
 
 export function TopBar({ title }: { title: string }) {
   return (
@@ -23,14 +24,13 @@ function Search() {
   const meters = useMeters().data ?? []
   const navigate = useNavigate()
   const hits = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    if (!s) return []
+    if (!q.trim()) return []
     return [
       ...dmas
-        .filter((d) => d.name.toLowerCase().includes(s))
+        .filter((d) => matches(d.name, q))
         .map((d) => ({ key: `d${d.dma_id}`, label: d.name, sub: "DMA", go: { dma: d.dma_id } })),
       ...meters
-        .filter((m) => m.name.toLowerCase().includes(s) || m.meter_code.includes(s))
+        .filter((m) => matches(m.name, q) || matches(m.meter_code, q))
         .map((m) => ({ key: `m${m.meter_code}`, label: m.name, sub: m.meter_code, go: { meter: m.meter_code } })),
     ].slice(0, 12)
   }, [q, dmas, meters])
@@ -39,8 +39,8 @@ function Search() {
     <div className="search">
       <Icon name="search" size={14} strokeWidth={2} />
       <input
-        placeholder="Tìm vùng, đồng hồ"
-        aria-label="Tìm vùng, đồng hồ"
+        placeholder="Tìm vùng DMA, đồng hồ tổng"
+        aria-label="Tìm vùng DMA, đồng hồ tổng"
         autoComplete="off"
         value={q}
         onChange={(e) => {
@@ -72,7 +72,7 @@ function Search() {
 }
 
 function Bell() {
-  const { data = [] } = useNotifications()
+  const { data = [], isError, isPending } = useNotifications()
   const markAll = useMarkAllRead()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -90,27 +90,34 @@ function Bell() {
     <div className="bell" ref={box}>
       <IconButton
         icon="bell"
-        label="Thông báo"
+        label={isError ? "Thông báo: không tải được" : "Thông báo"}
         onClick={() => {
           setOpen(!open)
-          if (!open && unread) markAll.mutate()
+          if (!open && unread && !isError) markAll.mutate()
         }}
       />
-      {unread > 0 && <span className="dot">{unread}</span>}
+      {isError ? <span className="dot">!</span> : unread > 0 && <span className="dot">{unread}</span>}
       {open && (
         <div className="npop">
-          {data.length === 0 && <div className="empty">Không có</div>}
-          {data.map((n) => (
-            <Link
-              key={n.notification_id}
-              to="/alerts"
-              search={n.alert_id ? { id: n.alert_id, f: "all" } : {}}
-              onClick={() => setOpen(false)}
-            >
-              {n.text}
-              <small>{fDateTime(n.created_at)}</small>
-            </Link>
-          ))}
+          {isError ? (
+            <div className="empty">Không tải được dữ liệu</div>
+          ) : isPending ? (
+            <div className="empty">Đang tải</div>
+          ) : (
+            data.length === 0 && <div className="empty">Không có</div>
+          )}
+          {!isError &&
+            data.map((n) => (
+              <Link
+                key={n.notification_id}
+                to="/alerts"
+                search={n.alert_id ? { id: n.alert_id, f: "all" } : {}}
+                onClick={() => setOpen(false)}
+              >
+                {n.text}
+                <small>{fDateTime(n.created_at)}</small>
+              </Link>
+            ))}
         </div>
       )}
     </div>
