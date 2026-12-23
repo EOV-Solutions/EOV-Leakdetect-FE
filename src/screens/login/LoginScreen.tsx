@@ -1,10 +1,5 @@
 /** Trang đăng nhập /login. */
 
-import "@fontsource/be-vietnam-pro/400.css"
-import "@fontsource/be-vietnam-pro/500.css"
-import "@fontsource/be-vietnam-pro/600.css"
-import "@fontsource/be-vietnam-pro/700.css"
-
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"

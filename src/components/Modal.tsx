@@ -30,7 +30,7 @@ export function Modal({
       if (e.key === "Escape") onClose()
     }
     document.addEventListener("keydown", onKey)
-    const first = box.current?.querySelector<HTMLElement>("input,select,textarea")
+    const first = box.current?.querySelector<HTMLElement>("input,.sel,textarea")
     setTimeout(() => first?.focus(), 30)
     return () => document.removeEventListener("keydown", onKey)
   }, [onClose])

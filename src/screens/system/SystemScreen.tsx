@@ -13,6 +13,7 @@ import {
 import type { Role, SysCompany, SysCompanyInput, SysUser } from "@/api/types"
 import { Icon, IconButton } from "@/components/Icon"
 import { Modal } from "@/components/Modal"
+import { Select } from "@/components/Select"
 import { Tag } from "@/components/Tag"
 import { useToast } from "@/components/Toast"
 import { Avatar, Empty, Field, QueryState } from "@/components/ui"
@@ -347,13 +348,11 @@ function UserDialog({ companyId, u, onClose }: { companyId: string; u: SysUser |
           />
         </Field>
         <Field label="Vai trò">
-          <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE[r]}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={f.role}
+            onChange={(role) => setF({ ...f, role })}
+            options={ROLES.map((r) => ({ value: r, label: ROLE[r] }))}
+          />
         </Field>
         {u && (
           <label className="row" style={{ gap: 8 }}>

@@ -52,7 +52,7 @@ export function Kpis({
       {items.map((k) => (
         <div className="ck" key={k.label}>
           <small>{k.label}</small>
-          <b style={k.color ? { color: k.color } : undefined}>
+          <b style={k.color ? { color: `color-mix(in srgb, ${k.color} 72%, var(--ink))` } : undefined}>
             {k.value}
             {k.unit && k.value !== "--" && <i>{k.unit}</i>}
           </b>
@@ -323,17 +323,27 @@ export function Field({ label, children, style }: { label: string; children: Rea
   )
 }
 
+/** Biểu tượng xoay ở giữa một khối đang tải. */
+export const Loading = ({ height }: { height?: number }) => (
+  <div className="loading" role="status" aria-label="Đang tải" style={{ height }}>
+    <i className="spin" />
+  </div>
+)
+
 /** Đang tải / lỗi tải của một khối. Lỗi tải hiện tại khối, không qua toast. */
 export function QueryState<T>({
   q,
   children,
   empty,
+  height,
 }: {
   q: Pick<UseQueryResult<T>, "data" | "isPending" | "isError">
   children: (data: T) => ReactNode
   empty?: ReactNode
+  /** Chiều cao giữ sẵn lúc đang tải, để khung không nhảy. */
+  height?: number
 }) {
-  if (q.isPending) return <div className="empty">Đang tải</div>
+  if (q.isPending) return <Loading height={height} />
   if (q.isError || q.data === undefined) return <div className="empty">Không tải được dữ liệu</div>
   if (empty && Array.isArray(q.data) && q.data.length === 0) return <>{empty}</>
   return <>{children(q.data)}</>

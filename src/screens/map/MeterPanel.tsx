@@ -1,37 +1,39 @@
 /**
  * Khung đồng hồ trên màn Bản đồ /map (?meter=…).
  * Thông tin: chi tiết đồng hồ, biểu đồ Q+/Q− và áp lực, bảng số đo gốc, xuất Excel.
- * Phân tích: lưu lượng phủ dải bình thường, lưu lượng đêm (charts.tsx, chung với khung vùng).
- * Hai tab dùng chung khoảng thời gian trên đường dẫn (?r=1|7|30 hoặc ?from=…&to=…). Số đo đọc từ DB của app.
+ * Phân tích: lưu lượng, áp lực phủ dải bình thường, theo khung giờ, lưu lượng đêm (charts.tsx, chung với khung vùng).
+ * Tab đang mở nằm trên đường dẫn (?tab=an). Hai tab dùng chung khoảng thời gian trên đường dẫn (?r=1|7|30 hoặc ?from=…&to=…). Số đo đọc từ DB của app.
  */
 
-import { useNavigate } from "@tanstack/react-router"
-import { useState } from "react"
+import { Link, useNavigate, useSearch } from "@tanstack/react-router"
+import { type ReactNode, useMemo, useState } from "react"
 import { exportReadingsUrl } from "@/api/meters"
 import { useDmas, useMeter, useRawReadings, useReadingStats, useReadings } from "@/api/queries"
 import type { Meter, Reading, Series } from "@/api/types"
 import { Icon } from "@/components/Icon"
 import { Pager } from "@/components/Pager"
-import { type ExtraLine, SeriesChart, SeriesLegend } from "@/components/SeriesChart"
+import { type ChartRange, type ExtraLine, SeriesChart, SeriesLegend } from "@/components/SeriesChart"
 import { DataTable } from "@/components/Table"
-import { MeterStatusTag } from "@/components/Tag"
+import { MeterStatusTag, SignTag } from "@/components/Tag"
 import { QueryState, Tabs } from "@/components/ui"
-import { f0, f1, fDateTimeY } from "@/core/format"
-import { signLabel } from "@/core/labels"
-import { AnalysisCharts, ChartCard, floorTo, iso, type Range, RangeBar, STEP_MS, useRange } from "./charts"
+import { f1, f2, fDateTimeY } from "@/core/format"
+import type { MeterTab } from "@/core/search"
+import { AnalysisCharts, ChartCard, floorTo, iso, MIN15, type Range, RangeBar, useRange } from "./charts"
+import { useShown } from "./grid"
 import { meterStatus } from "./parts"
 import { SideTools } from "./side"
 
 const PAGE_SIZES = [20, 50]
 const SIZE_KEY = "map-raw-rows"
 
-type MeterTab = "info" | "an"
-
 export function MeterPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const nav = useNavigate()
   const q = useMeter(code)
   const dmas = useDmas().data
-  const [tab, setTab] = useState<MeterTab>("info")
+  const s = useSearch({ from: "/_app/map" })
+  const tab = s.tab ?? "info"
+  const setTab = (t: MeterTab) =>
+    nav({ to: "/map", search: { ...s, tab: t === "info" ? undefined : t }, replace: true })
   return (
     <>
       <div className="row">
@@ -41,26 +43,7 @@ export function MeterPanel({ code, onClose }: { code: string; onClose: () => voi
       <QueryState q={q}>
         {(m) => (
           <>
-            <div className="crumb">
-              {m.links
-                .filter((l) => !l.valid_to)
-                .map((l, i) => (
-                  <span key={l.link_id}>
-                    {i > 0 && ", "}
-                    <a
-                      href={`/map?dma=${l.dma_id}`}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        nav({ to: "/map", search: { dma: l.dma_id } })
-                      }}
-                    >
-                      {l.dma_name}
-                    </a>
-                    {` ${signLabel(l.sign)}`}
-                  </span>
-                ))}
-            </div>
-            <div className="row" style={{ marginBottom: 8 }}>
+            <div className="row" style={{ margin: "8px 0" }}>
               <MeterStatusTag status={meterStatus(m, dmas)} />
             </div>
             <Tabs
@@ -91,14 +74,14 @@ function MeterBody({ m, tab }: { m: Meter; tab: MeterTab }) {
 }
 
 /** Hàng số liệu của một biểu đồ. */
-function Stats({ items }: { items: { label: string; value: number | null; unit: string; digits?: 0 | 1 }[] }) {
+function Stats({ items }: { items: { label: string; value: number | null; unit: string; digits?: 1 | 2 }[] }) {
   return (
     <div className="kstats">
       {items.map((x) => (
         <div key={x.label}>
           <span>{x.label}</span>
           <b>
-            {x.value == null ? "--" : x.digits === 0 ? f0(x.value) : f1(x.value)}
+            {x.value == null ? "--" : x.digits === 1 ? f1(x.value) : f2(x.value)}
             {x.value != null && <small>{x.unit}</small>}
           </b>
         </div>
@@ -109,18 +92,27 @@ function Stats({ items }: { items: { label: string; value: number | null; unit: 
 
 /* ---------------------------------------------------------------- Thông tin */
 
-const unit = (v: number | null, u: string) => (v == null ? "--" : `${f1(v)} ${u}`)
+const unit = (v: number | null, u: string) => (v == null ? "--" : `${f2(v)} ${u}`)
 
 function MeterCards({ m }: { m: Meter }) {
-  const links = m.links.filter((l) => !l.valid_to)
+  // Vào trước, ra sau.
+  const links = m.links.filter((l) => !l.valid_to).sort((a, b) => b.sign - a.sign)
   return (
     <div className="side-g2">
       <div className="box">
         <h3>Thông tin đồng hồ tổng</h3>
         <dl className="kv">
-          <Row k="Mã đồng hồ tổng" v={m.meter_code} />
+          <Row k="Mã đồng hồ" v={m.meter_code} />
           {links.map((l) => (
-            <Row key={l.dma_id} k={l.dma_name} v={signLabel(l.sign)} />
+            <Row
+              key={l.dma_id}
+              k={
+                <Link to="/map" search={{ dma: l.dma_id }} className="lnk">
+                  {l.dma_name}
+                </Link>
+              }
+              v={<SignTag sign={l.sign} />}
+            />
           ))}
         </dl>
       </div>
@@ -138,13 +130,12 @@ function MeterCards({ m }: { m: Meter }) {
   )
 }
 
-/** Số đo gộp → các dãy đủ khung (khung không có số = thiếu dữ liệu). */
-function grid(rs: Reading[], r: Range) {
-  const st = STEP_MS[r.step]
+/** Số đo → đủ mọi khung 15 phút (khung không có số = thiếu dữ liệu). */
+function grid(rs: Reading[], fromMs: number, toMs: number) {
   const by = new Map(rs.map((x) => [new Date(x.ts).getTime(), x]))
   const ts: string[] = []
   const rows: (Reading | undefined)[] = []
-  for (let t = floorTo(r.fromMs, st); t < r.toMs; t += st) {
+  for (let t = floorTo(fromMs, MIN15); t < toMs; t += MIN15) {
     ts.push(iso(t))
     rows.push(by.get(t))
   }
@@ -182,91 +173,96 @@ const QR_COLOR = "var(--c-qr)"
 const P_COLOR = "var(--c-p)"
 
 function MeterInfo({ m, r }: { m: Meter; r: Range }) {
-  const q = useReadings(m.meter_code, r.from, r.to, r.step)
+  const q = useReadings(m.meter_code, r.from, r.to)
   const st = useReadingStats(m.meter_code, r.from, r.to).data
   const [hover, setHover] = useState<string | null>(null)
   const [pick, setPick] = useState<string | null>(null)
-  const daily = r.step === "1d"
+  const [view, setView] = useState<ChartRange>(null)
+  const shown = useShown(q, r)
+  const { flow, pres, extra } = useMemo(() => {
+    const g = grid(q.data ?? [], shown.fromMs, shown.toMs)
+    const rev = g.rows.map((x) => x?.q_rev ?? null)
+    const extra: ExtraLine[] = rev.some((v) => v != null && v !== 0)
+      ? [{ name: "Q−", values: rev, color: QR_COLOR }]
+      : []
+    return { flow: toSeries(g, "q"), pres: toSeries(g, "p"), extra }
+  }, [q.data, shown.fromMs, shown.toMs])
   return (
     <>
-      <QueryState q={q}>
-        {(rs) => {
-          const g = grid(rs, r)
-          const flow = toSeries(g, "q")
-          const rev = g.rows.map((x) => x?.q_rev ?? null)
-          const extra: ExtraLine[] = rev.some((v) => v != null && v !== 0)
-            ? [{ name: "Q−", values: rev, color: QR_COLOR }]
-            : []
-          const pres = toSeries(g, "p")
-          const mark = hover ?? pick
-          return (
-            <>
-              <ChartCard
-                title="Lưu lượng"
-                legend={
-                  <SeriesLegend series={flow} plain valueLabel="Q+" valueColor={Q_COLOR} extraLines={extra} omitLone />
-                }
-                stats={
-                  <Stats
-                    items={[
-                      { label: "Trung bình", value: st?.q_avg ?? null, unit: "m³/h" },
-                      { label: "Lớn nhất", value: st?.q_max ?? null, unit: "m³/h" },
-                      { label: "Nhỏ nhất", value: st?.q_min ?? null, unit: "m³/h" },
-                      { label: "Tổng lượng", value: st?.volume_m3 ?? null, unit: "m³", digits: 0 },
-                    ]}
-                  />
-                }
-              >
-                <SeriesChart
-                  series={flow}
-                  height={190}
-                  plain
-                  area
-                  valueColor={Q_COLOR}
-                  daily={daily}
-                  valueLabel="Q+"
-                  extraLines={extra}
-                  markTs={mark}
-                  onHoverTs={setHover}
-                  ariaLabel="Lưu lượng"
+      <QueryState q={q} height={300}>
+        {() => (
+          <>
+            <ChartCard
+              title="Lưu lượng"
+              busy={q.isPlaceholderData}
+              legend={
+                <SeriesLegend series={flow} plain valueLabel="Q+" valueColor={Q_COLOR} extraLines={extra} omitLone />
+              }
+              stats={
+                <Stats
+                  items={[
+                    { label: "Trung bình", value: st?.q_avg ?? null, unit: "m³/h" },
+                    { label: "Lớn nhất", value: st?.q_max ?? null, unit: "m³/h" },
+                    { label: "Nhỏ nhất", value: st?.q_min ?? null, unit: "m³/h" },
+                    // { label: "Tổng lượng", value: st?.volume_m3 ?? null, unit: "m³", digits: 1 },
+                  ]}
                 />
-              </ChartCard>
-              <ChartCard
-                title="Áp lực"
-                legend={<SeriesLegend series={pres} plain valueLabel="Áp lực" valueColor={P_COLOR} omitLone />}
-                stats={
-                  <Stats
-                    items={[
-                      { label: "Trung bình", value: st?.p_avg ?? null, unit: "m" },
-                      { label: "Lớn nhất", value: st?.p_max ?? null, unit: "m" },
-                      { label: "Nhỏ nhất", value: st?.p_min ?? null, unit: "m" },
-                    ]}
-                  />
-                }
-              >
-                <SeriesChart
-                  series={pres}
-                  height={160}
-                  plain
-                  area
-                  daily={daily}
-                  valueLabel="Áp lực"
-                  valueColor={P_COLOR}
-                  markTs={mark}
-                  onHoverTs={setHover}
-                  ariaLabel="Áp lực"
+              }
+            >
+              <SeriesChart
+                series={flow}
+                height={190}
+                plain
+                area
+                valueColor={Q_COLOR}
+                valueLabel="Q+"
+                extraLines={extra}
+                markTs={pick}
+                syncTs={hover}
+                view={view}
+                onView={setView}
+                onHoverTs={setHover}
+                ariaLabel="Lưu lượng"
+              />
+            </ChartCard>
+            <ChartCard
+              title="Áp lực"
+              busy={q.isPlaceholderData}
+              legend={<SeriesLegend series={pres} plain valueLabel="Áp lực" valueColor={P_COLOR} omitLone />}
+              stats={
+                <Stats
+                  items={[
+                    { label: "Trung bình", value: st?.p_avg ?? null, unit: "m" },
+                    { label: "Lớn nhất", value: st?.p_max ?? null, unit: "m" },
+                    { label: "Nhỏ nhất", value: st?.p_min ?? null, unit: "m" },
+                  ]}
                 />
-              </ChartCard>
-            </>
-          )
-        }}
+              }
+            >
+              <SeriesChart
+                series={pres}
+                height={160}
+                plain
+                area
+                valueLabel="Áp lực"
+                valueColor={P_COLOR}
+                markTs={pick}
+                syncTs={hover}
+                view={view}
+                onView={setView}
+                onHoverTs={setHover}
+                ariaLabel="Áp lực"
+              />
+            </ChartCard>
+          </>
+        )}
       </QueryState>
       <HistoryTable key={`${r.from}|${r.to}`} code={m.meter_code} r={r} pick={pick} onPick={setPick} />
     </>
   )
 }
 
-const Row = ({ k, v }: { k: string; v: string }) => (
+const Row = ({ k, v }: { k: ReactNode; v: ReactNode }) => (
   <>
     <dt>{k}</dt>
     <dd>{v}</dd>
@@ -333,9 +329,9 @@ function HistoryTable({
             rowClassName={(x) => (pickMs === new Date(x.measured_at).getTime() ? "on" : "")}
             columns={[
               { key: "t", title: "Thời điểm", render: (x) => fDateTimeY(x.measured_at) },
-              { key: "q", title: <Th t="Lưu lượng thuận" u="m³/h" />, num: true, render: (x) => f1(x.flow_fwd) },
-              { key: "qr", title: <Th t="Lưu lượng nghịch" u="m³/h" />, num: true, render: (x) => f1(x.flow_rev) },
-              { key: "p", title: <Th t="Áp lực" u="m" />, num: true, render: (x) => f1(x.pressure) },
+              { key: "q", title: <Th t="Lưu lượng thuận" u="m³/h" />, num: true, render: (x) => f2(x.flow_fwd) },
+              { key: "qr", title: <Th t="Lưu lượng nghịch" u="m³/h" />, num: true, render: (x) => f2(x.flow_rev) },
+              { key: "p", title: <Th t="Áp lực" u="m" />, num: true, render: (x) => f2(x.pressure) },
             ]}
           />
         )}

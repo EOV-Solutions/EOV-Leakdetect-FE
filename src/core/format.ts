@@ -2,14 +2,20 @@
 
 const TZ = "Asia/Ho_Chi_Minh"
 const nf1 = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const nf2 = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const nf0 = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 })
 
-/** 1 chữ số thập phân, dấu phẩy: 6,4. Trống → "--". */
+/** 1 chữ số thập phân, dấu phẩy: lượng nước (m³) 241,3. Trống → "--". */
 export const f1 = (v: number | null | undefined) => (v == null ? "--" : nf1.format(v))
+/** 2 chữ số thập phân: mọi lưu lượng (m³/h) và áp lực (m), khớp số AI đã làm tròn (chốt 22/12): 5,50. */
+export const f2 = (v: number | null | undefined) => (v == null ? "--" : nf2.format(v))
 export const f0 = (v: number | null | undefined) => (v == null ? "--" : nf0.format(v))
-/** Có dấu: +6,4 / −1,2. */
+/** Lưu lượng có dấu: +6,40 / −1,25. */
 export const fSigned = (v: number | null | undefined) =>
-  v == null ? "--" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf1.format(Math.abs(v))}`
+  v == null ? "--" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf2.format(Math.abs(v))}`
+
+/** Làm tròn 2 chữ số như khi hiện, để tính độ lệch khớp với số trên màn hình. */
+export const round2 = (v: number) => (Math.sign(v) * Math.round(Number(`${Math.abs(v)}e2`))) / 100 || 0
 
 function parts(iso: string) {
   const p = new Intl.DateTimeFormat("en-GB", {
@@ -68,16 +74,16 @@ export const toLocalInput = (iso: string | null | undefined) => {
 }
 export const fromLocalInput = (v: string) => (v ? `${v}:00+07:00` : "")
 
-/** Phần trăm có dấu: +44%, −10%, 0%. */
+/** Phần trăm có dấu, 1 chữ số thập phân: +44,3%, −10,0%, 0,0%. */
 export const fPct = (v: number | null | undefined) => {
   if (v == null) return "--"
-  const n = Math.round(v)
-  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${nf0.format(Math.abs(n))}%`
+  const n = Math.round(v * 10) / 10
+  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${nf1.format(Math.abs(n))}%`
 }
 
-/** Số phút: "45 phút", "3 giờ 15 phút". */
+/** Số phút: "45 phút", "3 giờ 15 phút"; chật thì chỉ xuống dòng giữa giờ và phút. */
 export const fMinutes = (mi: number) =>
-  mi < 60 ? `${mi} phút` : `${Math.floor(mi / 60)} giờ${mi % 60 ? ` ${mi % 60} phút` : ""}`
+  mi < 60 ? `${mi}\u00a0phút` : `${Math.floor(mi / 60)}\u00a0giờ${mi % 60 ? ` ${mi % 60}\u00a0phút` : ""}`
 
 /** Khoảng thời gian: "2 giờ 30 phút", "3 ngày 4 giờ". */
 export function fDuration(fromIso: string, toIso: string) {

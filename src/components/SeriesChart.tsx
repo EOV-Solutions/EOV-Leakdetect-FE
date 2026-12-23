@@ -7,20 +7,31 @@
  *   <QueryState q={q}>{(s) => <><SeriesChart series={s} /><SeriesLegend series={s} /></>}</QueryState>
  */
 
-import { type CSSProperties, type PointerEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
-import type { Series, SeriesEvent } from "@/api/types"
-import { f1, fDate, fDateTime, fDateTimeY, fDateY } from "@/core/format"
+import {
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
+import type { Series, SeriesEvent, SeriesPoint } from "@/api/types"
+import { f1, f2, fDate, fDateTime, fDateTimeY, round2 } from "@/core/format"
 import { CHART_LEGEND } from "@/core/labels"
 import { Legend } from "./ui"
 
 export interface ExtraLine {
+  /** Khoá khi nhiều đường trùng tên. */
+  id?: string
   name: string
   values: (number | null)[]
   color: string
   dash?: boolean
 }
 
-/** Dải khung giờ phía trên vùng vẽ. */
+/** Khung giờ trên thanh phía trên vùng vẽ. */
 export interface ChartBand {
   key: string
   from: number
@@ -28,6 +39,9 @@ export interface ChartBand {
   name: string
   tone: "high" | "low" | "off" | "none"
 }
+
+/** Khoảng đang xem theo chỉ số điểm; null = cả chuỗi. */
+export type ChartRange = [number, number] | null
 
 export interface SeriesChartProps {
   series: Series
@@ -38,8 +52,15 @@ export interface SeriesChartProps {
   eventCodes?: string[]
   /** Đường thêm cùng trục, cùng số điểm với series.points. */
   extraLines?: ExtraLine[]
+  /** So sánh nhiều đối tượng: chỉ vẽ extraLines; series chỉ cho trục thời gian và đơn vị, không tô thiếu dữ liệu. */
+  compare?: boolean
   /** Vạch dọc tại thời điểm này (ví dụ bắt đầu nghi rò rỉ). */
   markTs?: string | null
+  /** Thời điểm đang trỏ ở biểu đồ khác cùng trục thời gian: vạch mảnh và chấm trên đường số đo. */
+  syncTs?: string | null
+  /** Khoảng phóng to dùng chung giữa các biểu đồ cùng điểm thời gian; không truyền thì mỗi biểu đồ một khoảng. */
+  view?: ChartRange
+  onView?: (v: ChartRange) => void
   /** Bấm vào một điểm. */
   onPick?: (index: number) => void
   ariaLabel?: string
@@ -49,8 +70,6 @@ export interface SeriesChartProps {
   valueColor?: string
   /** Tô lớp màu nhạt chuyển dần dưới đường số đo. */
   area?: boolean
-  /** Mỗi điểm là một ngày: nhãn chỉ ghi ngày. */
-  daily?: boolean
   /** Khung giờ: dải tên phía trên, nền nhạt cho khung cao, thấp. */
   bands?: ChartBand[]
   /** Khung đang trỏ ở nơi khác (bảng), tô đậm hơn. */
@@ -60,14 +79,19 @@ export interface SeriesChartProps {
   onHoverTs?: (ts: string | null) => void
 }
 
+const NO_LINES: ExtraLine[] = []
+
 const L = 44
 const R = 18
 const T0 = 14
-/** Chiều cao dải khung giờ. */
-const BAND_H = 34
+/** Chiều cao thanh khung giờ. */
+const LANE_H = 22
 /** Đáy: một tầng nhãn; hai tầng (giờ, dải ngày). */
 const B1 = 22
-const B2 = 40
+const B2 = 42
+/** Cỡ ô rê chuột, để không tràn khỏi màn. */
+const TIP_W = 240
+const TIP_H = 215
 const HOUR = 3600e3
 const DAY = 86400e3
 const VN_OFF = 7 * HOUR
@@ -144,14 +168,17 @@ function TimeAxis({
   // Bề rộng một ngày đủ (ngày đầu, ngày cuối thường chỉ một phần): đủ chỗ chữ thì ghi mọi ngày.
   const full = t1 > t0 ? ((xAt(t1) - xAt(t0)) / (t1 - t0)) * DAY : 0
   const skip = Math.max(1, Math.ceil(36 / Math.max(1, full)))
-  const bandY = hourStep ? top + 20 : top + 2
+  const bandY = hourStep ? top + 22 : top + 2
   return (
     <g className="taxis">
-      {days.slice(1).map((x) => (
-        <line key={`v${x.d}`} x1={xAt(x.d)} x2={xAt(x.d)} y1={plotTop} y2={top} className="dayline" />
-      ))}
+      {days
+        .slice(1)
+        .filter((_, k) => skip === 1 || full >= 8 || (k + 1) % skip === 0)
+        .map((x) => (
+          <line key={`v${x.d}`} x1={xAt(x.d)} x2={xAt(x.d)} y1={plotTop} y2={top} className="dayline" />
+        ))}
       {times.map((t) => (
-        <text key={`t${t}`} x={xAt(t)} y={top + 13} textAnchor="middle">
+        <text key={`t${t}`} x={xAt(t)} y={top + 16} textAnchor="middle">
           {hh(t)}
         </text>
       ))}
@@ -161,7 +188,7 @@ function TimeAxis({
         return (
           <g key={`d${x.d}`}>
             {k > 0 && skip === 1 && <line x1={a} x2={a} y1={bandY} y2={h - 2} className="daysep" />}
-            {(skip > 1 ? k % skip === 0 : b - a >= 30) && (
+            {(skip > 1 ? k % skip === 0 && (k === 0 || x.e - x.s === DAY) : b - a >= 30) && (
               <text x={(a + b) / 2} y={h - 6} textAnchor="middle" className="dayl">
                 {dd(x.d < t0 ? t0 : x.d)}
               </text>
@@ -215,38 +242,47 @@ const BAND_TONE: Record<ChartBand["tone"], string | null> = {
   none: null,
 }
 
-/** Ô tên khung giờ: một dòng, chật thì hai dòng, chật nữa thì bỏ chữ (tên vẫn có ở bảng và khi rê chuột). */
-function BandLabel({ b, x, w, on }: { b: ChartBand; x: number; w: number; on: boolean }) {
-  const fits = (s: string) => s.length * 5.6 <= w - 3
-  let lines: string[] = []
-  if (fits(b.name)) lines = [b.name]
-  else {
-    const words = b.name.split(" ")
-    for (let k = words.length - 1; k > 0 && !lines.length; k--) {
-      const two = [words.slice(0, k).join(" "), words.slice(k).join(" ")]
-      if (two.every(fits)) lines = two
-    }
-  }
+/** Bề rộng chữ tên khung giờ, đo bằng phông đang dùng (cỡ chữ khớp .cband trong map.css). */
+let meas: CanvasRenderingContext2D | null | undefined
+function textW(s: string, px: number) {
+  if (meas === undefined) meas = document.createElement("canvas").getContext("2d")
+  if (!meas) return s.length * 5.8
+  meas.font = `600 ${px}px ${getComputedStyle(document.body).fontFamily}`
+  return meas.measureText(s).width
+}
+
+/** Một khung giờ trên thanh. Chật quá thì bỏ chữ (tên vẫn có ở bảng và khi rê chuột). Hai bên khung là chỗ trống
+ * của thanh, nên chữ được lấn ra. */
+function BandLabel({ b, x, y, w, on }: { b: ChartBand; x: number; y: number; w: number; on: boolean }) {
+  const fits = textW(b.name, 11) <= w + 36
   return (
     <g className={`cband ${b.tone}${on ? " on" : ""}`}>
-      <rect x={x + 1} y={4} width={Math.max(1, w - 2)} height={BAND_H} rx={Math.min(7, w / 3)} />
-      {lines.map((s, i) => (
-        <text
-          key={s}
-          x={x + w / 2}
-          y={4 + BAND_H / 2 + 4 + (lines.length === 2 ? (i ? 6.5 : -6.5) : 0)}
-          textAnchor="middle"
-        >
-          {s}
+      <rect x={x + 1} y={y} width={Math.max(1, w - 2)} height={LANE_H} rx={Math.min(7, w / 3)} />
+      {fits && (
+        <text x={x + w / 2} y={y + LANE_H / 2 + 4} textAnchor="middle">
+          {b.name}
         </text>
-      ))}
+      )}
     </g>
   )
 }
 
-/** "26,4 - 48,4"; chỉ có một đầu thì ghi đầu đó. */
-const range = (lo: number | null | undefined, hi: number | null | undefined) =>
-  lo != null && hi != null ? `${f1(lo)} - ${f1(hi)}` : f1(hi ?? lo)
+/** "26,40 - 48,45"; chỉ có một đầu thì ghi đầu đó. */
+export const range = (lo: number | null | undefined, hi: number | null | undefined) =>
+  lo != null && hi != null ? `${f2(lo)} - ${f2(hi)}` : f2(hi ?? lo)
+
+/** Điểm AI báo bất thường nằm ngoài khoảng bình thường bao nhiêu; lower, upper AI đã làm tròn 2 chữ số. */
+function offBand(p: SeriesPoint): { label: string; by: number } | null {
+  if (!p.is_anomaly || p.value == null) return null
+  const v = round2(p.value)
+  if (p.lower != null && v < p.lower) return { label: CHART_LEGEND.below, by: p.lower - v }
+  if (p.upper != null && v > p.upper) return { label: CHART_LEGEND.above, by: v - p.upper }
+  return null
+}
+
+/** Tên đường số đo theo loại chuỗi. */
+const valueName = (s: Series) =>
+  s.quantity === "pressure" ? CHART_LEGEND.pressure : s.grain === "night" ? CHART_LEGEND.night : CHART_LEGEND.value
 
 /** Một dòng khi rê chuột: tiêu đề và giá trị, màu chữ như chú giải. Đơn vị ghi chung ở dòng cuối. */
 function TipRow({ color, band, label, value }: { color: string; band?: boolean; label: string; value: string }) {
@@ -261,30 +297,37 @@ function TipRow({ color, band, label, value }: { color: string; band?: boolean; 
 export function SeriesChart({
   series,
   height = 220,
-  plain,
+  plain: plainProp,
   eventCodes,
-  extraLines = [],
+  extraLines = NO_LINES,
+  compare,
   markTs,
+  syncTs,
+  view: viewProp,
+  onView,
   onPick,
   ariaLabel,
   valueLabel,
   valueColor = "var(--ink)",
   area,
-  daily,
   onHoverTs,
   bands,
   activeBand,
   onHoverBand,
 }: SeriesChartProps) {
-  const T = T0 + (bands?.length ? BAND_H + 6 : 0)
+  const plain = plainProp || compare
+  const T = T0 + (bands?.length ? LANE_H + 8 : 0)
   const gid = `ga${useId().replace(/[^\w-]/g, "")}`
   const box = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(360)
   const [hover, setHover] = useState<{ i: number; x: number; y: number } | null>(null)
-  /** Khoảng đang xem theo chỉ số điểm [a, b]; null = cả chuỗi. */
-  const [view, setView] = useState<[number, number] | null>(null)
+  const [ownView, setOwnView] = useState<ChartRange>(null)
+  const view = onView ? (viewProp ?? null) : ownView
+  const setView = onView ?? setOwnView
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<{ x: number; a: number; b: number; moved: boolean } | null>(null)
+  // Các đường của vài nghìn điểm: giữ lại giữa các lần rê chuột, chỉ vẽ lại khi số, khoảng xem hay cỡ khung đổi.
+  const kept = useRef<{ key: unknown[]; gaps: ReactNode; lines: ReactNode } | null>(null)
 
   useLayoutEffect(() => {
     const el = box.current
@@ -344,8 +387,8 @@ export function SeriesChart({
   const t0 = n ? tAt(va) : 0
   const t1 = n ? tAt(Math.min(vb, n - 1)) : 0
   const pxMs = t1 > t0 ? (w - L - R) / (t1 - t0) : 0
-  const hourStep = !night && !daily && pxMs ? (HOUR_STEPS.find((k) => k * HOUR * pxMs >= 46) ?? null) : null
-  const dated = !night && !daily && pxMs > 0
+  const hourStep = !night && pxMs ? (HOUR_STEPS.find((k) => k * HOUR * pxMs >= 46) ?? null) : null
+  const dated = !night && pxMs > 0
   const B = hourStep ? B2 : B1
   // Trục tung theo phần đang xem (phóng to thì số co giãn theo).
   const i0 = Math.max(0, Math.floor(va))
@@ -362,7 +405,7 @@ export function SeriesChart({
     l.values.forEach((v, i) => {
       if (v != null && seen(i)) vals.push(v)
     })
-  // Ngưỡng cố định: theo từng điểm (mỗi ngày một mức) nếu có, không thì một mức cho cả chuỗi.
+  // Ngưỡng cố định: theo từng điểm (mỗi khung giờ một mức) nếu có, không thì một mức cho cả chuỗi.
   const perDayFixed = pts.some((p) => p.fixed_upper != null || p.fixed_lower != null)
   if (perDayFixed) {
     pts.forEach((p, i) => {
@@ -391,8 +434,14 @@ export function SeriesChart({
   const pad = (hi - lo) * 0.1 || 1
   lo = lo >= 0 && lo - pad < 0 ? 0 : lo - pad
   hi += pad
-  const tk = nice(lo, hi, Math.max(3, Math.round(h / 45)))
+  const low = Math.min(...vals)
+  let tk = nice(lo, hi, Math.max(3, Math.round(h / 45)))
   lo = tk[0]
+  // Chỉ âm rất nhẹ (sai số khi trừ các đồng hồ tổng): trục xuống vừa đủ thấy, không thêm cả một nấc dưới 0.
+  if (low < 0 && -low < (tk[tk.length - 1] - low) * 0.05) {
+    lo = low * 1.5
+    tk = tk.filter((t) => t >= 0)
+  }
   hi = tk[tk.length - 1]
   const x = (i: number) => L + pw * (n < 2 ? 0 : (i - va) / (vb - va))
   const y = (v: number) => T + (h - T - B) * (1 - (v - lo) / (hi - lo || 1))
@@ -404,11 +453,13 @@ export function SeriesChart({
     return k
   }
 
-  /** Các đoạn liền (bỏ qua chỗ trống), mỗi đoạn là dãy [x, y]. */
+  const near = (i: number) => i >= i0 - 1 && i <= i1 + 1
+
+  /** Các đoạn liền trong phần đang xem (bỏ qua chỗ trống), mỗi đoạn là dãy [x, y]. */
   const runs = (get: (i: number) => number | null) => {
     const out: [number, number][][] = []
     let cur: [number, number][] | null = null
-    for (let i = 0; i < n; i++) {
+    for (let i = Math.max(0, i0 - 1); i <= Math.min(n - 1, i1 + 1); i++) {
       const v = get(i)
       if (v == null) {
         cur = null
@@ -423,10 +474,16 @@ export function SeriesChart({
     return out
   }
   const path = (get: (i: number) => number | null) => runs(get).map(curve).join("")
-  /** Đường bậc thang (ngưỡng đổi theo ngày, không làm mềm). */
+  /** Các nét ngang (ngưỡng đổi theo khung giờ): điểm cuối của mức này nối thẳng sang điểm đầu của mức kế. */
   const step = (get: (i: number) => number | null) =>
     runs(get)
-      .map((r) => r.map(([px, py], k) => `${k ? `H${px.toFixed(1)}V` : `M${px.toFixed(1)} `}${py.toFixed(1)}`).join(""))
+      .map((r) =>
+        r
+          .map(([px, py], k) =>
+            k && py === r[k - 1][1] ? `H${px.toFixed(1)}` : `${k ? "L" : "M"}${px.toFixed(1)} ${py.toFixed(1)}`,
+          )
+          .join(""),
+      )
       .join("")
   /** Vùng dưới đường số đo, khép xuống đáy trục. */
   const areaPath = (get: (i: number) => number | null) =>
@@ -447,26 +504,35 @@ export function SeriesChart({
     />
   )
 
-  const gaps = spans(n, (i) => !pts[i].enough_data)
+  // Thiếu dữ liệu = khung đã qua mà không có số. Có số nhưng chưa có mức bình thường thì không phải thiếu.
+  // Vẽ thành một hình, để các khung trống sát nhau không chồng màu lên nhau.
+  const now = Date.now()
+  const half = pw / (vb - va) / 2
+  const gapPath = () =>
+    spans(n, (i) => pts[i].value == null && tsMs[i] <= now)
+      .map(([a, b]) => {
+        const gx = x(a) - half
+        return `M${gx.toFixed(2)} ${T}H${Math.max(gx + 1, x(b) + half).toFixed(2)}V${h - B}H${gx.toFixed(2)}Z`
+      })
+      .join("")
   const evMap = leaksOf(series)
   const evs = [...evMap.values()]
     .filter((e) => !eventCodes || eventCodes.includes(e.event_code))
     .flatMap((e) => spans(n, (i) => pts[i].event_code === e.event_code).map((sp) => ({ sp, e })))
   const ops = series.op_log_spans.map((o) => [idxOf(o.from), idxOf(o.to)] as const)
 
-  const band =
-    !plain &&
-    (() => {
-      const up: string[] = []
-      const dn: string[] = []
-      for (let i = 0; i < n; i++) {
-        const p = pts[i]
-        if (p.lower == null || p.upper == null) continue
-        up.push(`${x(i).toFixed(1)},${y(p.upper).toFixed(1)}`)
-        dn.unshift(`${x(i).toFixed(1)},${y(p.lower).toFixed(1)}`)
-      }
-      return up.length ? <polygon points={[...up, ...dn].join(" ")} fill="var(--pipe)" opacity=".16" /> : null
-    })()
+  const bandArea = () => {
+    const at = (i: number, v: number | null) => `${x(i).toFixed(1)} ${y(v as number).toFixed(1)}`
+    const d = spans(n, (i) => pts[i].lower != null && pts[i].upper != null && near(i))
+      .map(([a, b]) => {
+        const ix = Array.from({ length: b - a + 1 }, (_, k) => a + k)
+        const up = ix.map((i) => at(i, pts[i].upper))
+        const dn = ix.map((i) => at(i, pts[i].lower)).reverse()
+        return `M${[...up, ...dn].join("L")}Z`
+      })
+      .join("")
+    return <path d={d} fill="var(--pipe)" opacity=".16" />
+  }
 
   /** Vị trí x của một thời điểm (theo điểm gần nhất trước nó, nội suy tới điểm sau). */
   const xAt = (t: number) => {
@@ -481,15 +547,109 @@ export function SeriesChart({
     const b = lo < n - 1 ? tsMs[lo + 1] : a
     return x(lo) + (b > a ? ((t - a) / (b - a)) * (x(lo + 1) - x(lo)) : 0)
   }
-  const lab = (i: number) => (night || daily ? fDate(pts[i].ts) : fDateTime(pts[i].ts))
+  const lab = (i: number) => (night ? fDate(pts[i].ts) : fDateTime(pts[i].ts))
   const every = Math.max(1, Math.ceil((i1 - i0 + 1) / Math.max(3, Math.floor((w - L) / 80))))
   const mark = markTs ? idxOf(markTs) : null
+  const sync = syncTs && !hover ? tsMs.indexOf(Date.parse(syncTs)) : -1
 
   const bandAt = (t: number) => bands?.find((b) => b.from <= t && t < b.to)
   // Khung giờ trong phần đang xem. Điểm cuối là đầu khung 15 phút, nên khung kéo tới hết trục.
   const strips = (bands ?? [])
     .map((b) => ({ b, a: Math.max(L, xAt(b.from)), z: Math.min(w - R, xAt(b.to)) }))
     .filter((s) => s.z - s.a > 1)
+
+  const key = [series, extraLines, w, h, T, va, vb, lo, hi, plain, area, valueColor, markTs]
+  if (!kept.current || key.some((v, i) => v !== kept.current?.key[i]))
+    kept.current = {
+      key,
+      gaps: compare ? null : <path d={gapPath()} fill="var(--gap)" opacity=".22" />,
+      lines: (
+        <>
+          {!plain && bandArea()}
+          {mark != null && (
+            <line x1={x(mark)} x2={x(mark)} y1={T} y2={h - B} stroke="var(--acc)" strokeWidth="1.6" opacity=".75" />
+          )}
+          {!plain && <path d={path((i) => pts[i].normal)} fill="none" stroke="var(--pipe)" strokeWidth="1.4" />}
+          {!plain && pts.some((p) => p.ref_normal != null) && (
+            <path
+              d={path((i) => pts[i].ref_normal)}
+              fill="none"
+              stroke="var(--violet)"
+              strokeWidth="1.4"
+              strokeDasharray="5 4"
+            />
+          )}
+          {perDayFixed
+            ? (["fixed_upper", "fixed_lower"] as const).map((k) => (
+                <path
+                  key={k}
+                  d={step((i) => pts[i][k] ?? null)}
+                  fill="none"
+                  stroke="var(--red)"
+                  strokeWidth="1.2"
+                  strokeDasharray="5 4"
+                />
+              ))
+            : ([series.fixed_upper, series.fixed_lower] as const).map((v, k) =>
+                v != null ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: hai đường cố định
+                  <line key={k} x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke="var(--red)" strokeDasharray="5 4" />
+                ) : null,
+              )}
+          {area && (
+            <>
+              <defs>
+                <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor={valueColor} stopOpacity=".26" />
+                  <stop offset="1" stopColor={valueColor} stopOpacity=".02" />
+                </linearGradient>
+              </defs>
+              <path d={areaPath((i) => pts[i].value)} fill={`url(#${gid})`} stroke="none" />
+            </>
+          )}
+          {extraLines.map((l) => (
+            <path
+              key={l.id ?? l.name}
+              d={path((i) => l.values[i] ?? null)}
+              fill="none"
+              stroke={l.color}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray={l.dash ? "5 4" : undefined}
+            />
+          ))}
+          <path
+            d={path((i) => pts[i].value)}
+            fill="none"
+            stroke={valueColor}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {pts.map((p, i) =>
+            p.is_anomaly && p.value != null && near(i) ? (
+              <circle
+                key={p.ts}
+                cx={x(i).toFixed(1)}
+                cy={y(p.value).toFixed(1)}
+                r={i1 - i0 > 200 ? 2.2 : 3.4}
+                fill="var(--red)"
+              />
+            ) : null,
+          )}
+        </>
+      ),
+    }
+  const plot = kept.current
+  const dotsAt = (i: number) =>
+    compare &&
+    extraLines.map((l) => {
+      const v = l.values[i]
+      return v == null ? null : (
+        <circle key={l.id ?? l.name} cx={x(i)} cy={y(v)} r="4" fill={l.color} stroke="var(--panel)" strokeWidth="2" />
+      )
+    })
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -513,11 +673,15 @@ export function SeriesChart({
   }
 
   const hp = hover ? pts[hover.i] : null
+  const off = hp && offBand(hp)
   const tipStyle: CSSProperties | undefined = hover
     ? {
         display: "block",
-        left: Math.min(hover.x + 14, window.innerWidth - 270),
-        top: Math.min(hover.y + 14, window.innerHeight - 140),
+        top: Math.min(hover.y + 14, window.innerHeight - TIP_H),
+        // Sát mép phải thì mở sang trái con trỏ.
+        ...(hover.x + 14 + TIP_W > window.innerWidth
+          ? { right: window.innerWidth - hover.x + 14 }
+          : { left: hover.x + 14 }),
       }
     : undefined
 
@@ -571,99 +735,26 @@ export function SeriesChart({
               />
             ) : null,
           )}
-          {gaps.map(([a, b]) => shade(a, b, "var(--gap)", 0.18, `g${a}`))}
+          {plot.gaps}
           {evs.map(({ sp: [a, b], e }) => shade(a, b, LEAK_COLOR, 0.11, `e${e.event_code}${a}`))}
           {ops.map(([a, b], k) => shade(a, b, "var(--ochre)", 0.14, `o${k}`))}
         </g>
+        {!!bands?.length && <rect className="clane" x={L} y={4} width={pw} height={LANE_H} rx={7} />}
         {strips.map(({ b, a, z }) => (
-          <BandLabel key={b.key} b={b} x={a} w={z - a} on={b.key === activeBand} />
+          <BandLabel key={b.key} b={b} x={a} y={4} w={z - a} on={b.key === activeBand} />
         ))}
         {tk.map((v) => (
           <g key={v}>
             <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke="var(--line)" />
             <text x={L - 6} y={y(v) + 3.5} textAnchor="end">
-              {tk[1] - tk[0] < 1 ? f1(v) : Math.round(v)}
+              {tk[1] - tk[0] < 0.1 ? f2(v) : tk[1] - tk[0] < 1 ? f1(v) : Math.round(v)}
             </text>
           </g>
         ))}
         <text x={L + 6} y={y(tk[tk.length - 1]) + 3.5} className="cunit">
           {series.unit}
         </text>
-        <g clipPath={`url(#${gid}c)`}>
-          {band}
-          {mark != null && (
-            <line x1={x(mark)} x2={x(mark)} y1={T} y2={h - B} stroke="var(--acc)" strokeWidth="1.6" opacity=".75" />
-          )}
-          {!plain && <path d={path((i) => pts[i].normal)} fill="none" stroke="var(--pipe)" strokeWidth="1.4" />}
-          {!plain && pts.some((p) => p.ref_normal != null) && (
-            <path
-              d={path((i) => pts[i].ref_normal)}
-              fill="none"
-              stroke="var(--violet)"
-              strokeWidth="1.4"
-              strokeDasharray="5 4"
-            />
-          )}
-          {perDayFixed
-            ? (["fixed_upper", "fixed_lower"] as const).map((k) => (
-                <path
-                  key={k}
-                  d={step((i) => pts[i][k] ?? null)}
-                  fill="none"
-                  stroke="var(--red)"
-                  strokeWidth="1.2"
-                  strokeDasharray="5 4"
-                />
-              ))
-            : ([series.fixed_upper, series.fixed_lower] as const).map((v, k) =>
-                v != null ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: hai đường cố định
-                  <line key={k} x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke="var(--red)" strokeDasharray="5 4" />
-                ) : null,
-              )}
-          {area && (
-            <>
-              <defs>
-                <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stopColor={valueColor} stopOpacity=".26" />
-                  <stop offset="1" stopColor={valueColor} stopOpacity=".02" />
-                </linearGradient>
-              </defs>
-              <path d={areaPath((i) => pts[i].value)} fill={`url(#${gid})`} stroke="none" />
-            </>
-          )}
-          {extraLines.map((l) => (
-            <path
-              key={l.name}
-              d={path((i) => l.values[i] ?? null)}
-              fill="none"
-              stroke={l.color}
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray={l.dash ? "5 4" : undefined}
-            />
-          ))}
-          <path
-            d={path((i) => pts[i].value)}
-            fill="none"
-            stroke={valueColor}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {pts.map((p, i) =>
-            p.is_anomaly && p.value != null ? (
-              <circle
-                key={p.ts}
-                cx={x(i).toFixed(1)}
-                cy={y(p.value).toFixed(1)}
-                r={i1 - i0 > 200 ? 2.2 : 3.4}
-                fill="var(--red)"
-              />
-            ) : null,
-          )}
-        </g>
+        <g clipPath={`url(#${gid}c)`}>{plot.lines}</g>
         {dated ? (
           <TimeAxis t0={t0} t1={t1} hourStep={hourStep} xAt={xAt} top={h - B} h={h} plotTop={T} />
         ) : (
@@ -675,9 +766,26 @@ export function SeriesChart({
             ) : null,
           )
         )}
+        {sync >= 0 && sync >= va && sync <= vb && (
+          <g>
+            <line x1={x(sync)} x2={x(sync)} y1={T} y2={h - B} stroke="var(--line2)" />
+            {dotsAt(sync)}
+            {pts[sync].value != null && (
+              <circle
+                cx={x(sync)}
+                cy={y(pts[sync].value as number)}
+                r="4"
+                fill={pts[sync].is_anomaly ? "var(--red)" : valueColor}
+                stroke="var(--panel)"
+                strokeWidth="2"
+              />
+            )}
+          </g>
+        )}
         {hover && (
           <g>
             <line x1={x(hover.i)} x2={x(hover.i)} y1={T} y2={h - B} stroke="var(--line2)" />
+            {dotsAt(hover.i)}
             {hp?.value != null && (
               <circle
                 cx={x(hover.i)}
@@ -693,21 +801,24 @@ export function SeriesChart({
       </svg>
       {hover && hp && (
         <div id="ctip" style={tipStyle}>
-          <h5>{night ? `Đêm ${fDate(hp.ts)}` : daily ? fDateY(hp.ts) : fDateTimeY(hp.ts)}</h5>
+          <h5>{night ? `Đêm ${fDate(hp.ts)}` : fDateTimeY(hp.ts)}</h5>
           {bandAt(tsMs[hover.i]) && <div className="bd">{bandAt(tsMs[hover.i])?.name}</div>}
-          {/* Điểm bất thường: dòng lưu lượng thực tế chuyển đỏ. */}
-          <TipRow
-            color={hp.is_anomaly ? "var(--red)" : valueColor}
-            label={valueLabel ?? (night ? CHART_LEGEND.night : CHART_LEGEND.value)}
-            value={hp.value == null ? "--" : f1(hp.value)}
-          />
+          {/* Điểm bất thường: dòng số thực tế chuyển đỏ. */}
+          {!compare && (
+            <TipRow
+              color={hp.is_anomaly ? "var(--red)" : valueColor}
+              label={valueLabel ?? valueName(series)}
+              value={f2(hp.value)}
+            />
+          )}
           {extraLines.map((l) => (
-            <TipRow key={l.name} color={l.color} label={l.name} value={f1(l.values[hover.i])} />
+            <TipRow key={l.id ?? l.name} color={l.color} label={l.name} value={f2(l.values[hover.i])} />
           ))}
           {!plain && (
             <>
-              <TipRow color="var(--pipe)" label={CHART_LEGEND.normal} value={f1(hp.normal)} />
+              <TipRow color="var(--pipe)" label={CHART_LEGEND.normal} value={f2(hp.normal)} />
               <TipRow color="var(--pipe)" band label={CHART_LEGEND.band} value={range(hp.lower, hp.upper)} />
+              {off && <TipRow color="var(--red)" label={off.label} value={`${f2(off.by)} ${series.unit}`} />}
               {(perDayFixed || series.fixed_upper != null || series.fixed_lower != null) && (
                 <TipRow
                   color="var(--red)"
@@ -744,15 +855,16 @@ export function SeriesLegend({
   omitLone?: boolean
 }) {
   const p = series.points
-  const night = series.grain === "night"
   const items = [
-    { color: valueColor, label: valueLabel ?? (night ? CHART_LEGEND.night : CHART_LEGEND.value) },
+    { color: valueColor, label: valueLabel ?? valueName(series) },
     ...extraLines.map((l) => ({ color: l.color, label: l.name, kind: l.dash ? ("dash" as const) : undefined })),
     ...(plain
       ? []
       : [
-          { color: "var(--pipe)", label: CHART_LEGEND.normal },
-          { color: "var(--pipe)", label: CHART_LEGEND.band, kind: "band" as const },
+          ...(p.some((x) => x.normal != null) ? [{ color: "var(--pipe)", label: CHART_LEGEND.normal }] : []),
+          ...(p.some((x) => x.lower != null && x.upper != null)
+            ? [{ color: "var(--pipe)", label: CHART_LEGEND.band, kind: "band" as const }]
+            : []),
         ]),
     ...(series.fixed_upper != null || series.fixed_lower != null || p.some((x) => x.fixed_upper != null)
       ? [{ color: "var(--red)", label: CHART_LEGEND.fixed, kind: "dash" as const }]
@@ -762,7 +874,9 @@ export function SeriesLegend({
       : []),
     ...(leaksOf(series).size ? [{ color: LEAK_COLOR, label: CHART_LEGEND.event, kind: "band" as const }] : []),
     ...(series.op_log_spans.length ? [{ color: "var(--ochre)", label: CHART_LEGEND.op, kind: "band" as const }] : []),
-    ...(p.some((x) => !x.enough_data) ? [{ color: "var(--gap)", label: CHART_LEGEND.gap, kind: "band" as const }] : []),
+    ...(p.some((x) => x.value == null && Date.parse(x.ts) <= Date.now())
+      ? [{ color: "var(--gap)", label: CHART_LEGEND.gap, kind: "band" as const }]
+      : []),
   ]
   if (omitLone && items.length < 2) return null
   return <Legend items={items} />

@@ -7,7 +7,7 @@ import { DmaThumb } from "@/components/DmaThumb"
 import { boundsOf, DmaLayer, MapView, MeterLayer } from "@/components/MapView"
 import { PriorityTag } from "@/components/Tag"
 import { Dot } from "@/components/ui"
-import { f1, fDate } from "@/core/format"
+import { fDate, fSigned } from "@/core/format"
 import { METER_STATUS } from "@/core/labels"
 import { PhoneHeader } from "@/layout/PhoneShell"
 
@@ -95,7 +95,7 @@ export function MobileMapScreen() {
                 </span>
               </span>
               <span className="fv">
-                <b>{a.latest_excess_m3h ? `+${f1(a.latest_excess_m3h)}` : "--"}</b>
+                <b>{fSigned(a.latest_excess_m3h)}</b>
                 <small>m³/h</small>
               </span>
             </Link>

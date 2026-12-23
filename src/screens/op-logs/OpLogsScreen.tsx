@@ -6,6 +6,7 @@ import type { OpLog, OpLogInput, OpType } from "@/api/types"
 import { DateTimeInput } from "@/components/DateTimeInput"
 import { Icon, IconButton } from "@/components/Icon"
 import { Modal } from "@/components/Modal"
+import { Select } from "@/components/Select"
 import { Tag } from "@/components/Tag"
 import { useToast } from "@/components/Toast"
 import { Card, Empty, Field, Kpis, QueryState } from "@/components/ui"
@@ -117,20 +118,17 @@ export function OpLogsScreen() {
                     <Icon name="plus" size={16} />
                     Thêm nhật ký
                   </button>
-                  <select
-                    aria-label="DMA"
+                  <Select
+                    ariaLabel="DMA"
                     value={search.dma ?? ""}
-                    onChange={(e) => setSearch({ dma: e.target.value || undefined })}
-                  >
-                    <option value="">Tất cả DMA</option>
-                    {[...dmaNames]
-                      .sort((a, b) => a[1].localeCompare(b[1], "vi"))
-                      .map(([id, n]) => (
-                        <option key={id} value={id}>
-                          {n}
-                        </option>
-                      ))}
-                  </select>
+                    onChange={(v) => setSearch({ dma: v || undefined })}
+                    options={[
+                      { value: "", label: "Tất cả DMA" },
+                      ...[...dmaNames]
+                        .sort((a, b) => a[1].localeCompare(b[1], "vi"))
+                        .map(([value, label]) => ({ value, label })),
+                    ]}
+                  />
                 </div>
               </div>
               {draft && (
@@ -304,13 +302,11 @@ function OpForm({
       </h3>
       <div className="opg">
         <Field label="Loại thao tác">
-          <select value={draft.op_type} onChange={(e) => set({ op_type: e.target.value as OpType })}>
-            {TYPES.map((k) => (
-              <option key={k} value={k}>
-                {OP_TYPE[k].label}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={draft.op_type}
+            onChange={(op_type) => set({ op_type })}
+            options={TYPES.map((k) => ({ value: k, ...OP_TYPE[k] }))}
+          />
         </Field>
         <Field label="Bắt đầu">
           <DateTimeInput required value={draft.start} onChange={(start) => set({ start })} />
@@ -333,18 +329,14 @@ function OpForm({
               </button>
             </span>
           ))}
-          <select
+          <Select
+            bare
             value=""
-            aria-label="Thêm DMA"
-            onChange={(e) => e.target.value && set({ dma_ids: [...draft.dma_ids, e.target.value] })}
-          >
-            <option value="">Thêm DMA</option>
-            {left.map((d) => (
-              <option key={d.dma_id} value={d.dma_id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+            ariaLabel="Thêm DMA"
+            placeholder="Thêm DMA"
+            onChange={(v) => set({ dma_ids: [...draft.dma_ids, v] })}
+            options={left.map((d) => ({ value: d.dma_id, label: d.name }))}
+          />
         </div>
       </Field>
       {meters.isError && (

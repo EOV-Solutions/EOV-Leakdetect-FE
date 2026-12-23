@@ -1,7 +1,7 @@
 /** Đồng hồ tổng và số đo gốc. BE: GET /meters, GET /meters/{code}, GET /meters/{code}/readings. */
 
 import { API, getJson } from "./client"
-import type { IsoTime, Meter, RawReadingPage, Reading, ReadingStats, ReadingStep, Uuid } from "./types"
+import type { IsoTime, Meter, RawReadingPage, Reading, ReadingStats, Uuid } from "./types"
 
 /** dma_id: chỉ đồng hồ đang thuộc DMA đó (vào hoặc ra). */
 export const listMeters = (q: { dma_id?: Uuid } = {}) => getJson<Meter[]>("/meters", { dma_id: q.dma_id })
@@ -11,8 +11,8 @@ export const getMeter = (meter_code: string) => getJson<Meter>(`/meters/${encode
 const base = (code: string) => `/meters/${encodeURIComponent(code)}/readings`
 
 /** Số đo Q, P gộp theo bước (trung bình). */
-export const getReadings = (meter_code: string, from: IsoTime, to: IsoTime, step: ReadingStep = "15m") =>
-  getJson<Reading[]>(base(meter_code), { from, to, step })
+export const getReadings = (meter_code: string, from: IsoTime, to: IsoTime) =>
+  getJson<Reading[]>(base(meter_code), { from, to })
 
 /** Trung bình, lớn nhất, nhỏ nhất, tổng lượng của khoảng. */
 export const getReadingStats = (meter_code: string, from: IsoTime, to: IsoTime) =>

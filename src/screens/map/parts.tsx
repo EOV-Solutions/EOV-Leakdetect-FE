@@ -5,10 +5,10 @@ import type { CSSProperties } from "react"
 import type { AlertSummary, Dma, MapGeo, Meter, OpLog } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
 import { Icon } from "@/components/Icon"
-import { AlertFlagTags, AlertStateTag, Tag } from "@/components/Tag"
-import { Dot } from "@/components/ui"
-import { f1, fDateTime, fDuration } from "@/core/format"
-import { METER_STATUS, type MeterStatus, OP_TYPE, signLabel } from "@/core/labels"
+import { AlertFlagTags, AlertStateTag, MeterStatusTag, SignTag, Tag } from "@/components/Tag"
+import { Dot, Empty } from "@/components/ui"
+import { f2, fDateTime, fDuration, fSigned } from "@/core/format"
+import { METER_STATUS, type MeterStatus, OP_TYPE, SIGN } from "@/core/labels"
 
 /** Mất tín hiệu trước; đang gửi số mà thuộc (đang hiệu lực) một DMA nghi rò rỉ thì "leak"; còn lại bình thường. */
 export function meterStatus(m: Meter | undefined, dmas: Dma[] | undefined): MeterStatus {
@@ -37,46 +37,115 @@ export function MeterIcon({ color, ring, size = 22 }: { color: string; ring?: st
   )
 }
 
-/** Dòng đồng hồ tổng. dmaId: chỉ hiện chiều của DMA đó; không có thì hiện mọi DMA kèm chiều. */
-export function MeterRow({ m, dmaId, dmas, onClick }: { m: Meter; dmaId?: string; dmas?: Dma[]; onClick: () => void }) {
-  const ok = m.sending === "ok"
-  const links = m.links.filter((l) => !l.valid_to && (!dmaId || l.dma_id === dmaId))
-  const sub = links.length
-    ? links.map((l) => `${dmaId ? "" : `${l.dma_name} `}${signLabel(l.sign)}`.trim()).join(", ")
-    : "--"
-  const old = !ok && m.last_q != null
+/** Đồng hồ tổng của một DMA chia hai cột: Vào bên trái, Ra bên phải. */
+export function MeterColumns({
+  meters,
+  dmaId,
+  dmas,
+  onPick,
+  onPressure,
+}: {
+  meters: Meter[]
+  dmaId: string
+  dmas?: Dma[]
+  onPick: (m: Meter) => void
+  onPressure: (m: Meter) => void
+}) {
   return (
-    <button type="button" className="li mr2" onClick={onClick} style={{ width: "100%", textAlign: "left" }}>
+    <div className="mcols">
+      {([1, -1] as const).map((sign) => {
+        const list = meters.filter((m) => m.links.some((l) => !l.valid_to && l.dma_id === dmaId && l.sign === sign))
+        return (
+          <section key={sign} aria-label={SIGN[sign].label}>
+            <SignTag sign={sign} />
+            <div className="list mlist">
+              {list.map((m) => (
+                <MeterRow
+                  key={m.meter_code}
+                  m={m}
+                  dmas={dmas}
+                  hideLinks
+                  onClick={() => onPick(m)}
+                  onPressure={() => onPressure(m)}
+                />
+              ))}
+              {!list.length && <Empty />}
+            </div>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * Dòng đồng hồ tổng: lưu lượng và áp lực cạnh nhau; dưới tên là các DMA kèm nhãn chiều (hideLinks thì không hiện).
+ * onPressure: bấm số áp lực thì mở thẳng biểu đồ áp lực; bấm chỗ khác là onClick.
+ */
+export function MeterRow({
+  m,
+  dmas,
+  hideLinks,
+  onClick,
+  onPressure,
+}: {
+  m: Meter
+  dmas?: Dma[]
+  hideLinks?: boolean
+  onClick: () => void
+  onPressure?: () => void
+}) {
+  const links = hideLinks ? [] : m.links.filter((l) => !l.valid_to).sort((a, b) => b.sign - a.sign)
+  const pressure = <Num label="Áp lực" v={m.last_p} unit="m" />
+  return (
+    <div className="li mr2 mrow2">
       <span className="mb">
         <MeterIcon color={METER_STATUS[meterStatus(m, dmas)].color} />
       </span>
       <span className="t">
-        <b>{m.name}</b>
-        <small>
-          {sub}
-          {!ok && (
-            <>
-              <Dot />
-              {METER_STATUS.no_data.label}
-            </>
+        <button type="button" className="mgo" onClick={onClick}>
+          {m.name}
+        </button>
+        <small className="msign">
+          {links.map((l) => (
+            <span key={l.link_id}>
+              {l.dma_name}
+              <SignTag sign={l.sign} />
+            </span>
+          ))}
+          {m.sending !== "ok" && (
+            <span>
+              <MeterStatusTag status="no_data" />
+              {m.last_reading_at && fDateTime(m.last_reading_at)}
+            </span>
           )}
         </small>
       </span>
-      <span className="vv">
-        <b>{f1(m.last_q)}</b>
-        <small>
-          m³/h
-          {old && (
-            <>
-              <Dot />
-              {fDateTime(m.last_q_at)}
-            </>
-          )}
-        </small>
+      <span className="mns">
+        <span className="mn">
+          <Num label="Lưu lượng" v={m.last_q} unit="m³/h" />
+        </span>
+        {onPressure && m.last_p != null ? (
+          <button type="button" className="mn" onClick={onPressure}>
+            {pressure}
+          </button>
+        ) : (
+          <span className="mn">{pressure}</span>
+        )}
       </span>
-    </button>
+    </div>
   )
 }
+
+const Num = ({ label, v, unit }: { label: string; v: number | null; unit: string }) => (
+  <>
+    <small>{label}</small>
+    <b>
+      {f2(v)}
+      {v != null && <i>{unit}</i>}
+    </b>
+  </>
+)
 
 /** Dòng cảnh báo; bấm mở /alerts?id=. */
 export function AlertRow({ a, geo }: { a: AlertSummary; geo?: MapGeo }) {
@@ -104,7 +173,7 @@ export function AlertRow({ a, geo }: { a: AlertSummary; geo?: MapGeo }) {
         </span>
       </span>
       <span className="vv">
-        <b>{a.latest_excess_m3h != null && !closed ? `+${f1(a.latest_excess_m3h)}` : "--"}</b>
+        <b>{closed ? "--" : fSigned(a.latest_excess_m3h)}</b>
         <small>m³/h</small>
       </span>
     </Link>

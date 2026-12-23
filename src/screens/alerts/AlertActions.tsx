@@ -6,6 +6,7 @@ import { useAssignAlert, useCloseAlert, useSaveConclusion, useSetPriority, useTe
 import type { AlertDetail, CloseReason, ConclusionCode, Priority } from "@/api/types"
 import { DateInput } from "@/components/DateTimeInput"
 import { Confirm } from "@/components/Modal"
+import { Select } from "@/components/Select"
 import { useToast } from "@/components/Toast"
 import { Card, Field, QueryState, Seg } from "@/components/ui"
 import { CLOSE_REASON, CONCLUSION, PRIORITY } from "@/core/labels"
@@ -52,14 +53,12 @@ export function AssignCard({ a }: { a: AlertDetail }) {
         {(list) => (
           <div className="stk">
             <Field label="Đội nhận xử lý">
-              <select value={team} onChange={(e) => setTeam(e.target.value)}>
-                <option value="">Chọn đội</option>
-                {list.map((t) => (
-                  <option key={t.team_id} value={t.team_id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={team}
+                onChange={setTeam}
+                placeholder="Chọn đội"
+                options={list.map((t) => ({ value: t.team_id, label: t.name }))}
+              />
             </Field>
             <Field label="Hạn xử lý">
               <DateInput required min={plusDays(0)} value={due} onChange={setDue} />
@@ -107,13 +106,11 @@ export function ConclusionCard({ a }: { a: AlertDetail }) {
     <Card title="Kết luận">
       <div className="stk">
         <Field label="Kết luận">
-          <select value={code} onChange={(e) => setCode(e.target.value as ConclusionCode)}>
-            {(Object.keys(CONCLUSION) as ConclusionCode[]).map((k) => (
-              <option key={k} value={k}>
-                {CONCLUSION[k]}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={code}
+            onChange={setCode}
+            options={(Object.keys(CONCLUSION) as ConclusionCode[]).map((k) => ({ value: k, label: CONCLUSION[k] }))}
+          />
         </Field>
         <Field label="Ghi chú">
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -166,14 +163,12 @@ export function CloseCard({ a, onCancel }: { a: AlertDetail; onCancel: () => voi
     <Card title="Đóng cảnh báo">
       <div className="stk">
         <Field label="Lý do đóng">
-          <select value={reason} onChange={(e) => setReason(e.target.value as CloseReason)}>
-            <option value="">Chọn lý do</option>
-            {(Object.keys(CLOSE_REASON) as CloseReason[]).map((k) => (
-              <option key={k} value={k}>
-                {CLOSE_REASON[k]}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={reason}
+            onChange={setReason}
+            placeholder="Chọn lý do"
+            options={(Object.keys(CLOSE_REASON) as CloseReason[]).map((k) => ({ value: k, label: CLOSE_REASON[k] }))}
+          />
         </Field>
         <Field label="Ghi chú">
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />

@@ -12,7 +12,10 @@
 
 import maplibregl, { type StyleSpecification } from "maplibre-gl"
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
-import { Seg } from "@/components/ui"
+import adminThumb from "@/assets/basemap/admin.webp"
+import mapThumb from "@/assets/basemap/map.webp"
+import satThumb from "@/assets/basemap/sat.webp"
+import { IconButton } from "@/components/Icon"
 
 /** [lat, lon] */
 export type LatLon = [number, number]
@@ -25,10 +28,22 @@ const raster = (tiles: string): StyleSpecification => ({
   layers: [{ id: "base-layer", type: "raster", source: "base-source" }],
 })
 
-const BASES: Record<BaseId, { label: string; style: () => string | StyleSpecification }> = {
-  map: { label: "Bản đồ", style: () => raster("/ekmap-proxy/v2/maps/raster/ctm/bright/{z}/{x}/{y}.png") },
-  sat: { label: "Vệ tinh", style: () => "/ekmap-proxy/maps/styles/satellite/standard/style.json" },
-  admin: { label: "Hành chính", style: () => raster("/ekmap-proxy/v1/maps/adminmap2025/{z}/{x}/{y}.png") },
+const BASES: Record<BaseId, { label: string; thumb: string; style: () => string | StyleSpecification }> = {
+  map: {
+    label: "Bản đồ",
+    thumb: mapThumb,
+    style: () => raster("/ekmap-proxy/v2/maps/raster/ctm/bright/{z}/{x}/{y}.png"),
+  },
+  sat: {
+    label: "Vệ tinh",
+    thumb: satThumb,
+    style: () => "/ekmap-proxy/maps/styles/satellite/standard/style.json",
+  },
+  admin: {
+    label: "Hành chính",
+    thumb: adminThumb,
+    style: () => raster("/ekmap-proxy/v1/maps/adminmap2025/{z}/{x}/{y}.png"),
+  },
 }
 const BASE_KEY = "ld-basemap"
 
@@ -139,7 +154,6 @@ export function MapView({
       transformRequest,
     })
     m.touchZoomRotate.disableRotation()
-    if (zoomControl && interactive) m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left")
     // Có kiểu nền là vẽ vùng, đồng hồ ngay; không chờ "load" vì sự kiện đó đợi tải xong mọi ô ảnh nền.
     m.once("style.load", () => setMap(m))
     // Đổi cỡ canvas làm nó trắng tới khung hình sau: vẽ lại ngay để không nháy khi kéo khung, thu gọn thanh chức năng.
@@ -177,17 +191,78 @@ export function MapView({
   return (
     <div ref={el} className={className ?? "leaf"}>
       {map && <Ctx.Provider value={map}>{children}</Ctx.Provider>}
-      {baseSwitch && (
-        <div className="mapbase">
-          <Seg
-            value={base}
-            onChange={setBase}
-            items={(Object.keys(BASES) as BaseId[]).map((k) => [k, BASES[k].label])}
-          />
+      {interactive && (zoomControl || baseSwitch) && (
+        <div className="mctl">
+          {zoomControl && (
+            <div className="mctl-g">
+              <IconButton icon="plus" label="Phóng to" onClick={() => map?.zoomIn()} />
+              <IconButton icon="minus" label="Thu nhỏ" onClick={() => map?.zoomOut()} />
+            </div>
+          )}
+          {baseSwitch && <BasePicker value={base} onChange={setBase} />}
         </div>
       )}
     </div>
   )
+}
+
+/** Nút chọn bản đồ nền: bấm mở bảng ảnh thu nhỏ; chọn xong, bấm ra ngoài hoặc Esc thì đóng. */
+function BasePicker({ value, onChange }: { value: BaseId; onChange: (b: BaseId) => void }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
+    document.addEventListener("pointerdown", out, true)
+    document.addEventListener("keydown", esc)
+    return () => {
+      document.removeEventListener("pointerdown", out, true)
+      document.removeEventListener("keydown", esc)
+    }
+  }, [open])
+  return (
+    <div className="mctl-g" ref={box}>
+      <IconButton
+        icon="layers"
+        label="Bản đồ nền"
+        size={19}
+        className={open ? "on" : undefined}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      />
+      {open && (
+        <div className="bpick">
+          <header>
+            <b>Bản đồ nền</b>
+            <IconButton icon="close" label="Đóng" size={14} onClick={() => setOpen(false)} />
+          </header>
+          <div className="bpick-l">
+            {(Object.keys(BASES) as BaseId[]).map((k) => (
+              <button
+                type="button"
+                key={k}
+                className={k === value ? "on" : undefined}
+                aria-pressed={k === value}
+                onClick={() => {
+                  onChange(k)
+                  setOpen(false)
+                }}
+              >
+                <img src={BASES[k].thumb} alt="" />
+                {BASES[k].label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Bật tắt các lớp; đổi nền vẫn giữ vì kiểu hiện nằm trong lớp được giữ lại. */
+function setVisible(map: maplibregl.Map, layers: string[], visible: boolean) {
+  for (const l of layers) if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", visible ? "visible" : "none")
 }
 
 /** Thêm hoặc cập nhật một nguồn GeoJSON. */
@@ -256,10 +331,12 @@ export interface DmaShape {
 /** Ranh DMA tô màu. */
 export function DmaLayer({
   items,
+  visible = true,
   onClick,
   tooltip,
 }: {
   items: DmaShape[]
+  visible?: boolean
   onClick?: (dma_id: string) => void
   tooltip?: (dma_id: string) => string
 }) {
@@ -332,6 +409,7 @@ export function DmaLayer({
       })),
     })
   }, [map, items])
+  useEffect(() => setVisible(map, [DMA_FILL, DMA_CASING, DMA_LINE], visible), [map, visible])
   return null
 }
 
@@ -381,10 +459,12 @@ function meterImage(color: string): ImageData {
 /** Đồng hồ tổng: biểu tượng đồng hồ tô màu. */
 export function MeterLayer({
   items,
+  visible = true,
   onClick,
   tooltip,
 }: {
   items: MeterPoint[]
+  visible?: boolean
   onClick?: (meter_code: string) => void
   tooltip?: (meter_code: string) => string
 }) {
@@ -432,6 +512,7 @@ export function MeterLayer({
       })),
     })
   }, [map, items])
+  useEffect(() => setVisible(map, [METER_DOT], visible), [map, visible])
   return null
 }
 

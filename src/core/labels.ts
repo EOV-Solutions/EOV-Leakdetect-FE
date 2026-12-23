@@ -46,11 +46,14 @@ export type MeterStatus = MeterSending | "leak"
 export const METER_STATUS: Record<MeterStatus, Lc> = {
   leak: { label: "Nghi rò rỉ", color: "var(--red)" },
   ok: { label: "Bình thường", color: "var(--ok)" },
-  no_data: { label: "Mất tín hiệu", color: "var(--off)" },
+  no_data: { label: "Mất tín hiệu", color: "var(--ochre)" },
 }
 
 /** Chiều của đồng hồ với một DMA. */
-export const signLabel = (sign: 1 | -1) => (sign === 1 ? "Vào" : "Ra")
+export const SIGN: Record<1 | -1, Lc> = {
+  1: { label: "Vào", color: "var(--acc)" },
+  [-1]: { label: "Ra", color: "var(--violet)" },
+}
 
 /** Trạng thái cảnh báo (người quyết). */
 export const ALERT_STATE: Record<AlertState, Lc> = {
@@ -125,12 +128,27 @@ export const TREND: Record<Trend, string> = { RISING: "Đang tăng", STABLE: "�
 
 /** Số liệu của một lần nghi rò rỉ. */
 export const EVENT_NUMBER = {
-  lost: "Lượng nước vượt mức (ước tính)",
   excess: "Lưu lượng vượt mức",
   trend: "Xu hướng",
 } as const
 
-export const CONFIDENCE: Record<Confidence, string> = { HIGH: "Cao", MEDIUM: "Trung bình", LOW: "Thấp" }
+/** Nhãn của khối "Các lần nghi rò rỉ". */
+export const EVENT_ROW = {
+  started: "Bắt đầu nghi rò rỉ",
+  detected: "Thời điểm cảnh báo",
+  closeSuggested: "Đề xuất đóng",
+  ended: "Kết thúc",
+  retracted: "Rút lại",
+  signs: "Dấu hiệu",
+  confidence: "Độ tin cậy",
+  trend: "Xu hướng",
+} as const
+
+export const CONFIDENCE: Record<Confidence, Lc> = {
+  HIGH: { label: "Cao", color: "var(--pipe)" },
+  MEDIUM: { label: "Trung bình", color: "var(--gap)" },
+  LOW: { label: "Thấp", color: "var(--ochre)" },
+}
 
 export const SEVERITY_REASON: Record<SeverityReason, string> = {
   ABRUPT_STEP: "Tăng đột ngột",
@@ -142,7 +160,7 @@ export const SEVERITY_REASON: Record<SeverityReason, string> = {
 }
 
 export const CONFIDENCE_REASON: Record<ConfidenceReason, string> = {
-  PARTIAL_DATA: "Thiếu số trong khoảng của sự kiện",
+  PARTIAL_DATA: "Thiếu dữ liệu trong thời gian nghi rò rỉ",
   OPS_LOG_OVERLAP: "Trùng giờ với nhật ký vận hành",
 }
 
@@ -210,30 +228,57 @@ export const NOTIFICATION_KIND: Record<NotificationKind, string> = {
   overdue: "Quá hạn",
 }
 
-/** Trạng thái của một khung giờ (AI). INSUFFICIENT xem PERIOD_INSUFFICIENT. Lớp tag trong demo.css. */
+/** Trạng thái của một khung giờ (AI). INSUFFICIENT mà không có số thì PERIOD_INSUFFICIENT; có số nhưng chưa có mức bình thường thì để "--". Lớp tag trong demo.css. */
 export const PERIOD_STATUS: Record<Exclude<PeriodStatus, "INSUFFICIENT">, { label: string; tag: string }> = {
   NORMAL: { label: "Bình thường", tag: "t-line" },
   HIGH: { label: "Cao", tag: "t-burst" },
   LOW: { label: "Thấp", tag: "t-info" },
   EXCLUDED: { label: "Không đánh giá", tag: "t-gap" },
 }
-export const PERIOD_INSUFFICIENT = { value: "Thiếu dữ liệu", normal: "Chưa đủ dữ liệu lịch sử" } as const
+export const PERIOD_INSUFFICIENT = "Thiếu dữ liệu"
+
+/** Màn Tổng quan: khối nhiều DMA, nhiều đồng hồ tổng. */
+export const NETWORK = {
+  nights: "Lưu lượng ban đêm các DMA",
+  night: "Lưu lượng đêm gần nhất",
+  before: "Biến động so với 7 đêm trước",
+  recent: "Lưu lượng 14 đêm gần nhất",
+  dmaFlow: "Lưu lượng các DMA",
+  meter: { pressure: "Áp lực các đồng hồ tổng", flow: "Lưu lượng các đồng hồ tổng" },
+  measure: { pressure: "Áp lực", flow: "Lưu lượng" },
+  pickDma: "Chọn DMA",
+  pickMeter: "Chọn đồng hồ tổng",
+  view: { heat: "Bảng màu", line: "Đường" },
+  usual: "Mức giữa 7 ngày trước",
+  against: "So với mức giữa 7 ngày trước, cùng giờ",
+  lower: "Thấp hơn",
+  higher: "Cao hơn",
+} as const
+
+/** Nút chọn nhanh khoảng xem. */
+export const RANGE_LABEL = { "1": "24 giờ", "7": "7 ngày", "30": "30 ngày" } as const
 
 /** Bảng khung giờ. */
 export const PERIOD_HEAD = {
-  title: "Lưu lượng theo khung giờ",
+  title: { flow: "Lưu lượng theo khung giờ", pressure: "Áp lực theo khung giờ" },
   period: "Khung giờ",
   deviation: "Chênh lệch",
   anomaly: "Thời gian bất thường",
 } as const
 
+/** Số đi kèm biểu đồ lưu lượng của một cảnh báo. */
+export const CHART_STAT = { at: "Lưu lượng lúc", normalThen: "Mức bình thường lúc đó" } as const
+
 /** Chú giải biểu đồ (dùng chung cho mọi biểu đồ chuỗi phân tích). */
 export const CHART_LEGEND = {
   value: "Lưu lượng thực tế",
-  inflow: "Lưu lượng vào vùng",
+  inflow: "Lưu lượng",
   night: "Lưu lượng ban đêm",
+  pressure: "Áp lực thực tế",
   normal: "Mức bình thường",
   band: "Khoảng bình thường",
+  below: "Thấp hơn khoảng bình thường",
+  above: "Cao hơn khoảng bình thường",
   fixed: "Ngưỡng cố định",
   anomaly: "Điểm bất thường",
   gap: "Thiếu dữ liệu",

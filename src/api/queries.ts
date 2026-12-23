@@ -6,7 +6,15 @@
  *   assign.mutate({ id, input }, { onSuccess: () => toast.ok("Đã giao") })
  */
 
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  type QueryClient,
+  type QueryKey,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import * as admin from "./admin"
 import * as alerts from "./alerts"
 import * as auth from "./auth"
@@ -34,11 +42,11 @@ import type {
   OpLogUpdate,
   PeriodQuery,
   PriorityInput,
-  ReadingStep,
   SeriesQuery,
   SysCompanyInput,
   SysUserInput,
   UserInput,
+  UsualOf,
   Uuid,
 } from "./types"
 
@@ -49,8 +57,7 @@ export const qk = {
   dma: (id: Uuid) => ["dmas", id] as const,
   meters: (dma_id?: Uuid) => ["meters", { dma_id }] as const,
   meter: (code: string) => ["meter", code] as const,
-  readings: (code: string, from: IsoTime, to: IsoTime, step: ReadingStep) =>
-    ["readings", code, from, to, step] as const,
+  readings: (code: string, from: IsoTime, to: IsoTime) => ["readings", code, from, to] as const,
   readingStats: (code: string, from: IsoTime, to: IsoTime) => ["readings-stats", code, from, to] as const,
   rawReadings: (code: string, from: IsoTime, to: IsoTime, offset: number, limit: number) =>
     ["readings-raw", code, from, to, offset, limit] as const,
@@ -64,6 +71,9 @@ export const qk = {
   users: ["users"] as const,
   teams: ["teams"] as const,
   overview: ["overview"] as const,
+  networkSeries: (kind: string, days: string, ids: string[]) => ["network", kind, days, ...ids] as const,
+  dmaNights: ["network", "nights"] as const,
+  againstUsual: (of: UsualOf, days: string) => ["network", "usual", of, days] as const,
   notifications: ["notifications"] as const,
 }
 
@@ -79,10 +89,10 @@ export const useMeters = (dma_id?: Uuid) =>
   useQuery({ queryKey: qk.meters(dma_id), queryFn: () => meters.listMeters({ dma_id }) })
 export const useMeter = (code: string | undefined) =>
   useQuery({ queryKey: qk.meter(code ?? ""), queryFn: () => meters.getMeter(code!), enabled: !!code })
-export const useReadings = (code: string | undefined, from: IsoTime, to: IsoTime, step: ReadingStep = "15m") =>
+export const useReadings = (code: string | undefined, from: IsoTime, to: IsoTime) =>
   useQuery({
-    queryKey: qk.readings(code ?? "", from, to, step),
-    queryFn: () => meters.getReadings(code!, from, to, step),
+    queryKey: qk.readings(code ?? "", from, to),
+    queryFn: () => meters.getReadings(code!, from, to),
     enabled: !!code,
     placeholderData: keepPreviousData,
   })
@@ -112,9 +122,10 @@ export const useSeries = (q: SeriesQuery | null) =>
         ? prev
         : undefined,
   })
-export const usePeriods = (q: PeriodQuery) => useQuery({ queryKey: qk.periods(q), queryFn: () => series.getPeriods(q) })
-export const useMapGeo = () =>
-  useQuery({ queryKey: qk.mapGeo, queryFn: map.getMapGeo, staleTime: Number.POSITIVE_INFINITY })
+/** Đổi ngày: giữ bảng cũ tới khi có số mới (nơi dùng đặt key theo vùng, đồng hồ). */
+export const usePeriods = (q: PeriodQuery) =>
+  useQuery({ queryKey: qk.periods(q), queryFn: () => series.getPeriods(q), placeholderData: keepPreviousData })
+export const useMapGeo = () => useQuery({ queryKey: qk.mapGeo, queryFn: map.getMapGeo })
 export const useAlerts = (q: { filter?: AlertListFilter; dma_id?: Uuid } = {}) =>
   useQuery({ queryKey: qk.alerts(q.filter ?? "open", q.dma_id), queryFn: () => alerts.listAlerts(q) })
 export const useAlert = (id: Uuid | undefined) =>
@@ -125,8 +136,60 @@ export const useOpLogs = (q: OpLogQuery = {}) =>
 export const useUsers = () => useQuery({ queryKey: qk.users, queryFn: admin.listUsers })
 export const useTeams = () => useQuery({ queryKey: qk.teams, queryFn: admin.listTeams })
 export const useOverview = () => useQuery({ queryKey: qk.overview, queryFn: overview.getOverview })
+/** Số đo mới về mỗi 5 phút. */
+const EVERY_5_MIN = 5 * 60_000
+export const useNetworkSeries = (days: string, kind: "dma_id" | "meter_code", chosen: string[]) => {
+  const ids = [...chosen].sort()
+  return useQuery({
+    queryKey: qk.networkSeries(kind, days, ids),
+    queryFn: () => overview.getNetworkSeries(days, kind, ids),
+    placeholderData: keepPreviousData,
+    refetchInterval: EVERY_5_MIN,
+  })
+}
+export const useAgainstUsual = (days: string, of: UsualOf) =>
+  useQuery({
+    queryKey: qk.againstUsual(of, days),
+    queryFn: () => overview.getAgainstUsual(days, of),
+    placeholderData: keepPreviousData,
+    refetchInterval: EVERY_5_MIN,
+  })
+export const useDmaNights = () =>
+  useQuery({ queryKey: qk.dmaNights, queryFn: overview.getDmaNights, refetchInterval: EVERY_5_MIN })
 export const useNotifications = () =>
   useQuery({ queryKey: qk.notifications, queryFn: notifications.listNotifications, refetchInterval: 60_000 })
+
+/**
+ * Gọi trước một lần, ngay sau đăng nhập, dữ liệu mở đầu của mọi màn thuộc vai này: bấm sang màn là có số ngay.
+ * Vào màn thì hook ở trên vẫn gọi ngầm lại (staleTime 0), nên số cũ chỉ hiện tới khi có số mới.
+ * Màn mới có truy vấn mở đầu thì thêm vào đây, cùng khoá với hook.
+ */
+export function prefetchScreens(qc: QueryClient, role: MeRole) {
+  const geo = { queryKey: qk.mapGeo, queryFn: map.getMapGeo }
+  const allMeters = { queryKey: qk.meters(), queryFn: () => meters.listMeters({}) }
+  const list: { queryKey: QueryKey; queryFn: () => Promise<unknown> }[] =
+    role === "operator"
+      ? [
+          { queryKey: qk.overview, queryFn: overview.getOverview },
+          geo,
+          { queryKey: qk.dmas, queryFn: dmas.listDmas },
+          { queryKey: qk.dmaNights, queryFn: overview.getDmaNights },
+          allMeters,
+          { queryKey: qk.alerts("open"), queryFn: () => alerts.listAlerts({ filter: "open" }) },
+          { queryKey: qk.alerts("all"), queryFn: () => alerts.listAlerts({ filter: "all" }) },
+          { queryKey: qk.opLogs({}), queryFn: () => opLogs.listOpLogs({}) },
+          {
+            queryKey: qk.opLogs({ include_cancelled: true }),
+            queryFn: () => opLogs.listOpLogs({ include_cancelled: true }),
+          },
+          { queryKey: qk.teams, queryFn: admin.listTeams },
+          { queryKey: qk.users, queryFn: admin.listUsers },
+        ]
+      : role === "field"
+        ? [{ queryKey: qk.myTasks, queryFn: tasks.listMyTasks }, geo, allMeters]
+        : []
+  for (const q of list) qc.prefetchQuery(q)
+}
 
 /* ---------- ghi ---------- */
 
@@ -198,7 +261,8 @@ export function useMarkAllRead() {
 }
 
 /** Trang mở đầu theo vai. */
-export const homeOf = (role: MeRole) => (role === "field" ? "/my-tasks" : role === "system_admin" ? "/system" : "/map")
+export const homeOf = (role: MeRole) =>
+  role === "field" ? "/my-tasks" : role === "system_admin" ? "/system" : "/overview"
 
 /* ---------- quản trị hệ thống ---------- */
 

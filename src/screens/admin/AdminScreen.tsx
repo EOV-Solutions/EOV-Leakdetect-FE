@@ -17,11 +17,12 @@ import {
 import type { Role, Team, User } from "@/api/types"
 import { Icon, IconButton } from "@/components/Icon"
 import { Confirm, Modal } from "@/components/Modal"
-import { DmaStatusTag, MeterStatusTag, Tag } from "@/components/Tag"
+import { Select } from "@/components/Select"
+import { DmaStatusTag, MeterStatusTag, SignTag, Tag } from "@/components/Tag"
 import { useToast } from "@/components/Toast"
 import { Avatar, Empty, Field, PillTabs, QueryState } from "@/components/ui"
 import { fDate, fDateTime } from "@/core/format"
-import { ROLE, signLabel } from "@/core/labels"
+import { ROLE } from "@/core/labels"
 import type { AdminTab } from "@/core/search"
 import { matches } from "@/core/text"
 import { meterStatus } from "@/screens/map/parts"
@@ -150,7 +151,7 @@ export function AdminScreen() {
                           <td>
                             {m.links.map((l) => (
                               <div key={l.dma_id + l.valid_from} className="nw">
-                                {l.dma_name} · {signLabel(l.sign)} · {fDate(l.valid_from)} –{" "}
+                                {l.dma_name} <SignTag sign={l.sign} /> {fDate(l.valid_from)} –{" "}
                                 {l.valid_to ? fDate(l.valid_to) : "nay"}
                               </div>
                             ))}
@@ -422,24 +423,19 @@ function UserDialog({
           />
         </Field>
         <Field label="Vai trò">
-          <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
-            {(["operator", "field"] as Role[]).map((r) => (
-              <option key={r} value={r}>
-                {ROLE[r]}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={f.role}
+            onChange={(role) => setF({ ...f, role })}
+            options={(["operator", "field"] as Role[]).map((r) => ({ value: r, label: ROLE[r] }))}
+          />
         </Field>
         {f.role === "field" && (
           <Field label="Đội">
-            <select value={f.team_id ?? ""} onChange={(e) => setF({ ...f, team_id: e.target.value || null })}>
-              <option value="">Không</option>
-              {teams.map((t) => (
-                <option key={t.team_id} value={t.team_id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={f.team_id ?? ""}
+              onChange={(v) => setF({ ...f, team_id: v || null })}
+              options={[{ value: "", label: "Không" }, ...teams.map((t) => ({ value: t.team_id, label: t.name }))]}
+            />
           </Field>
         )}
       </div>
@@ -584,15 +580,15 @@ function MemberDialog({ team, users, onClose }: { team: Team; users: User[]; onC
     >
       <div className="dlgf">
         <Field label="Người dùng">
-          <select value={id} onChange={(e) => setId(e.target.value)}>
-            <option value="">Chọn người dùng</option>
-            {free.map((u) => (
-              <option key={u.user_id} value={u.user_id}>
-                {u.full_name}
-                {u.team_name ? ` (${u.team_name})` : ""}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={id}
+            onChange={setId}
+            placeholder="Chọn người dùng"
+            options={free.map((u) => ({
+              value: u.user_id,
+              label: u.team_name ? `${u.full_name} (${u.team_name})` : u.full_name,
+            }))}
+          />
         </Field>
       </div>
     </Modal>

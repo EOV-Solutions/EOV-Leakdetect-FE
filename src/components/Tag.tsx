@@ -16,11 +16,12 @@ import {
   type MeterStatus,
   OP_TYPE,
   PRIORITY,
+  SIGN,
 } from "@/core/labels"
 
 /** Nhãn màu tuỳ ý (như tagc() của demo). */
 export function Tag({ color, children, title }: { color: string; children: ReactNode; title?: string }) {
-  const style: CSSProperties = { color, background: `color-mix(in srgb, ${color} 14%, var(--panel))` }
+  const style = { "--c": color } as CSSProperties
   return (
     <span className="tag" style={style} title={title}>
       {children}
@@ -57,6 +58,9 @@ export const EventStatusTag = ({ status }: { status: EventStatus }) => (
 export const MeterStatusTag = ({ status }: { status: MeterStatus }) => (
   <Tag color={METER_STATUS[status].color}>{METER_STATUS[status].label}</Tag>
 )
+
+/** Chiều của đồng hồ với một DMA: luôn là nhãn, không viết chữ trơn. */
+export const SignTag = ({ sign }: { sign: 1 | -1 }) => <Tag color={SIGN[sign].color}>{SIGN[sign].label}</Tag>
 
 /** Loại nhật ký vận hành: chấm màu + chữ (lớp .opty của demo). */
 export const OpTypeLabel = ({ type }: { type: OpType }) => (

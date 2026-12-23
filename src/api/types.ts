@@ -103,7 +103,7 @@ export interface SeriesPoint {
   is_anomaly: boolean
   event_code: string | null
   enough_data: boolean
-  /** Ngưỡng cố định của ngày chứa điểm (AI); chuỗi tính từ số đo thì không có. */
+  /** Ngưỡng cố định của khung giờ chứa điểm (AI); chuỗi tính từ số đo thì không có. */
   fixed_lower?: number | null
   fixed_upper?: number | null
 }
@@ -115,8 +115,6 @@ export interface SeriesQuery {
   from: IsoTime
   to: IsoTime
   quantity?: "flow" | "pressure"
-  /** Gộp chuỗi 15 phút theo giờ, ngày (chỉ grain "15m"). */
-  step?: ReadingStep
 }
 
 export interface Series {
@@ -163,6 +161,8 @@ export interface PeriodQuery {
   dma_id?: Uuid
   /** Ngày giờ VN, "YYYY-MM-DD". */
   date: string
+  /** Áp lực chỉ hỏi theo meter_code. */
+  quantity: "flow" | "pressure"
 }
 
 export interface SeriesEvent {
@@ -175,7 +175,6 @@ export interface SeriesEvent {
 }
 
 /** Bước gộp số đo khi vẽ biểu đồ. */
-export type ReadingStep = "15m" | "1h" | "1d"
 
 /** Một số đo gốc (bảng lịch sử). */
 export interface RawReading {
@@ -520,6 +519,35 @@ export interface Overview {
   by_month: { month: string; opened: number; closed: number }[]
   /** "Phân tích tới hh:mm". */
   analysed_until: IsoTime | null
+}
+
+/** Lưu lượng, áp lực của mọi DMA, mọi đồng hồ tổng: phần tử thứ i là khung from + i × 15 phút. */
+export interface NetworkSeries {
+  from: IsoTime | null
+  to: IsoTime | null
+  dmas: { dma_id: Uuid; name: string; flow: (number | null)[] }[]
+  meters: { meter_code: string; name: string; flow: (number | null)[]; pressure: (number | null)[] }[]
+}
+
+/** Lưu lượng ban đêm (m³/h) của một DMA; `nights` xếp cũ trước, cuối là đêm `night`; `usual` = mức giữa 7 đêm trước. */
+export interface DmaNight {
+  dma_id: Uuid
+  name: string
+  nights: (number | null)[]
+  usual: number | null
+}
+export interface DmaNights {
+  night: string | null
+  dmas: DmaNight[]
+}
+
+export type UsualOf = "dma_flow" | "meter_flow" | "meter_pressure"
+/** Số từng ô thời gian (ô thứ i bắt đầu lúc from + i × step_minutes) và mức giữa cùng giờ của 7 ngày trước ô đó. */
+export interface AgainstUsual {
+  from: IsoTime | null
+  to: IsoTime | null
+  step_minutes: number
+  rows: { id: string; name: string; values: (number | null)[]; usual: (number | null)[] }[]
 }
 
 /* ---------- thông báo ---------- */

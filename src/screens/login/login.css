@@ -4,7 +4,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   background: var(--paper);
-  font-family: "Be Vietnam Pro", Overpass, system-ui, sans-serif;
 }
 
 /* bên trái */
@@ -124,14 +123,9 @@
   box-shadow: 0 24px 60px -28px rgb(15 40 80 / 0.28);
 }
 .login form .logo {
-  width: 60px;
-  height: 60px;
+  width: 40px;
+  height: 40px;
   margin: 0 auto;
-  border-radius: 17px;
-}
-.login form .logo svg {
-  width: 34px;
-  height: 34px;
 }
 .login form h1 {
   margin: 0 0 8px;

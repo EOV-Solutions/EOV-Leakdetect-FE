@@ -17,7 +17,7 @@ export const SCREENS: Record<ScreenPath, { title: string; icon: IconName }> = {
 
 /** Menu web của điều hành viên (theo nhóm, như demo). */
 export const OPERATOR_NAV: { group: string; items: ScreenPath[] }[] = [
-  { group: "Giám sát", items: ["/map", "/alerts", "/overview"] },
+  { group: "Giám sát", items: ["/overview", "/map", "/alerts"] },
   { group: "Dữ liệu", items: ["/op-logs"] },
   { group: "Hệ thống", items: ["/admin"] },
 ]
@@ -26,7 +26,7 @@ export const OPERATOR_NAV: { group: string; items: ScreenPath[] }[] = [
 export const FIELD_NAV: ScreenPath[] = ["/my-tasks", "/map"]
 
 export const ALLOWED: Record<MeRole, ScreenPath[]> = {
-  operator: ["/map", "/alerts", "/overview", "/op-logs", "/admin"],
+  operator: ["/overview", "/map", "/alerts", "/op-logs", "/admin"],
   field: FIELD_NAV,
   system_admin: ["/system"],
 }

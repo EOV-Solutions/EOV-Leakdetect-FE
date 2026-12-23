@@ -1,73 +1,24 @@
-/** Thanh trên (web): tên màn, ô tìm vùng/đồng hồ (mở trên Bản đồ), chuông thông báo. */
+/** Thanh trên (web): tên màn, tên công ty, chuông thông báo. */
 
-import { Link, useNavigate } from "@tanstack/react-router"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { useDmas, useMarkAllRead, useMeters, useNotifications } from "@/api/queries"
+import { Link } from "@tanstack/react-router"
+import { useEffect, useRef, useState } from "react"
+import { useMarkAllRead, useNotifications } from "@/api/queries"
 import { Icon, IconButton } from "@/components/Icon"
+import { Loading } from "@/components/ui"
 import { fDateTime } from "@/core/format"
-import { matches } from "@/core/text"
 
-export function TopBar({ title }: { title: string }) {
+export function TopBar({ title, company }: { title: string; company?: string }) {
   return (
     <header className="top">
       <h1>{title}</h1>
-      <Search />
-      <Bell />
-    </header>
-  )
-}
-
-function Search() {
-  const [q, setQ] = useState("")
-  const [open, setOpen] = useState(false)
-  const dmas = useDmas().data ?? []
-  const meters = useMeters().data ?? []
-  const navigate = useNavigate()
-  const hits = useMemo(() => {
-    if (!q.trim()) return []
-    return [
-      ...dmas
-        .filter((d) => matches(d.name, q))
-        .map((d) => ({ key: `d${d.dma_id}`, label: d.name, sub: "DMA", go: { dma: d.dma_id } })),
-      ...meters
-        .filter((m) => matches(m.name, q) || matches(m.meter_code, q))
-        .map((m) => ({ key: `m${m.meter_code}`, label: m.name, sub: m.meter_code, go: { meter: m.meter_code } })),
-    ].slice(0, 12)
-  }, [q, dmas, meters])
-
-  return (
-    <div className="search">
-      <Icon name="search" size={14} strokeWidth={2} />
-      <input
-        placeholder="Tìm vùng DMA, đồng hồ tổng"
-        aria-label="Tìm vùng DMA, đồng hồ tổng"
-        autoComplete="off"
-        value={q}
-        onChange={(e) => {
-          setQ(e.target.value)
-          setOpen(true)
-        }}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-      />
-      {open && hits.length > 0 && (
-        <div className="qres">
-          {hits.map((h) => (
-            <button
-              key={h.key}
-              type="button"
-              onClick={() => {
-                setQ("")
-                setOpen(false)
-                navigate({ to: "/map", search: h.go })
-              }}
-            >
-              <b>{h.label}</b>
-              <small className="mute">{h.sub}</small>
-            </button>
-          ))}
+      {company && (
+        <div className="cobox" title={company}>
+          <Icon name="company" />
+          <span>{company}</span>
         </div>
       )}
-    </div>
+      <Bell />
+    </header>
   )
 }
 
@@ -102,7 +53,7 @@ function Bell() {
           {isError ? (
             <div className="empty">Không tải được dữ liệu</div>
           ) : isPending ? (
-            <div className="empty">Đang tải</div>
+            <Loading />
           ) : (
             data.length === 0 && <div className="empty">Không có</div>
           )}

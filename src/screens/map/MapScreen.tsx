@@ -1,18 +1,19 @@
 /** Gói A. Màn Bản đồ /map (điều hành viên): bản đồ + khung bên phải. */
 
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { useMemo } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import { useAlerts, useDmas, useMapGeo, useMeters } from "@/api/queries"
 import type { Dma, MapGeo, Meter } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
+import { Icon, IconButton } from "@/components/Icon"
 import { boundsOf, DmaLayer, MapView, MeterLayer } from "@/components/MapView"
 import { AlertFlagTags, AlertStateTag, DmaStatusTag } from "@/components/Tag"
 import { Empty, QueryState } from "@/components/ui"
-import { f1, fDateTime } from "@/core/format"
+import { fDateTime, fSigned } from "@/core/format"
 import { DMA_STATUS, EVENT_NUMBER, METER_STATUS } from "@/core/labels"
 import { AnalysisCharts, type Bounds, RangeBar, useRange } from "./charts"
 import { MeterPanel } from "./MeterPanel"
-import { AlertRow, MeterIcon, MeterRow, meterStatus } from "./parts"
+import { AlertRow, MeterColumns, MeterIcon, meterStatus } from "./parts"
 import { SideProvider, SideTools, useSidePanel } from "./side"
 
 export function MapScreen() {
@@ -66,15 +67,22 @@ export function MapScreen() {
   const dmaName = (id: string) => dmas?.find((d) => d.dma_id === id)?.name ?? ""
 
   const side = useSidePanel()
+  const [show, setShow] = useState({ dma: true, meter: true })
 
   return (
     <div className="mapwrap hue" ref={side.wrapRef} style={side.style}>
       <div className="mapbox">
         <div className="slot">
           <MapView className="leaf" fit={fit} center={geo?.center}>
-            <DmaLayer items={dmaItems} onClick={(id) => select({ dma: id })} tooltip={(id) => dmaName(id)} />
+            <DmaLayer
+              items={dmaItems}
+              visible={show.dma}
+              onClick={(id) => select({ dma: id })}
+              tooltip={(id) => dmaName(id)}
+            />
             <MeterLayer
               items={meterItems}
+              visible={show.meter}
               onClick={(code) => select({ meter: code })}
               tooltip={(code) => meterName(code)}
             />
@@ -82,7 +90,7 @@ export function MapScreen() {
         </div>
         {geoQ.isError && <div className="maperr">Không tải được dữ liệu</div>}
         <div className="mfoot">
-          <MapLegend />
+          <MapLegend show={show} onShow={setShow} />
         </div>
         <div className="side-drag" onPointerDown={side.onDragStart} />
       </div>
@@ -101,27 +109,66 @@ export function MapScreen() {
   )
 }
 
-function MapLegend() {
+type Show = { dma: boolean; meter: boolean }
+const LEGEND_KEY = "ld-legend"
+
+/** Chú giải ở góc dưới bên trái bản đồ: bật tắt lớp ở đầu mỗi dòng; thu gọn thì nhớ cho lần sau. */
+function MapLegend({ show, onShow }: { show: Show; onShow: (s: Show) => void }) {
+  const [open, setOpen] = useState(() => localStorage.getItem(LEGEND_KEY) !== "0")
+  const toggle = () => {
+    localStorage.setItem(LEGEND_KEY, open ? "0" : "1")
+    setOpen(!open)
+  }
+  if (!open)
+    return (
+      <button type="button" className="legend lg-min" aria-expanded={false} onClick={toggle}>
+        Chú giải
+        <Icon name="chevDown" size={14} />
+      </button>
+    )
   return (
     <div className="legend lg2">
-      <div className="lg-row">
-        <span className="lg-h">Vùng DMA</span>
-        {(["leak", "normal", "insufficient"] as const).map((k) => (
-          <span className="lg-r" key={k}>
-            <i className="lg-sw" style={{ background: DMA_STATUS[k].color }} />
-            {DMA_STATUS[k].label}
-          </span>
-        ))}
+      <div className="lg-rows">
+        <LegendRow name="Vùng DMA" on={show.dma} onToggle={() => onShow({ ...show, dma: !show.dma })}>
+          {(["leak", "normal", "insufficient"] as const).map((k) => (
+            <span className="lg-r" key={k}>
+              <i className="lg-sw" style={{ background: DMA_STATUS[k].color }} />
+              {DMA_STATUS[k].label}
+            </span>
+          ))}
+        </LegendRow>
+        <LegendRow name="Đồng hồ tổng" on={show.meter} onToggle={() => onShow({ ...show, meter: !show.meter })}>
+          {(["leak", "ok", "no_data"] as const).map((k) => (
+            <span className="lg-r" key={k}>
+              <MeterIcon color={METER_STATUS[k].color} size={16} />
+              {METER_STATUS[k].label}
+            </span>
+          ))}
+        </LegendRow>
       </div>
-      <div className="lg-row">
-        <span className="lg-h">Đồng hồ tổng</span>
-        {(["leak", "ok", "no_data"] as const).map((k) => (
-          <span className="lg-r" key={k}>
-            <MeterIcon color={METER_STATUS[k].color} size={16} />
-            {METER_STATUS[k].label}
-          </span>
-        ))}
-      </div>
+      <IconButton icon="chevDown" label="Thu gọn" size={14} className="lg-fold" aria-expanded onClick={toggle} />
+    </div>
+  )
+}
+
+function LegendRow({
+  name,
+  on,
+  onToggle,
+  children,
+}: {
+  name: string
+  on: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className={`lg-row${on ? "" : " off"}`}>
+      <button type="button" className="lg-t" role="switch" aria-checked={on} aria-label={name} onClick={onToggle}>
+        <i className="lg-tg" />
+        {name}
+      </button>
+      {children}
     </div>
   )
 }
@@ -170,6 +217,7 @@ function DmaList({
 
 function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; onClose: () => void }) {
   const nav = useNavigate()
+  const { r, from, to } = useSearch({ from: "/_app/map" })
   const dmas = useDmas()
   const d = dmas.data?.find((x) => x.dma_id === id)
   const meters = useMeters(id)
@@ -193,21 +241,19 @@ function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; o
       <div className="sec" style={{ marginTop: 16 }}>
         Đồng hồ tổng
       </div>
-      <div className="list mlist">
-        <QueryState q={meters} empty={<Empty />}>
-          {(list) =>
-            list.map((m) => (
-              <MeterRow
-                key={m.meter_code}
-                m={m}
-                dmaId={id}
-                dmas={dmas.data}
-                onClick={() => nav({ to: "/map", search: { meter: m.meter_code } })}
-              />
-            ))
-          }
-        </QueryState>
-      </div>
+      <QueryState q={meters} empty={<Empty />}>
+        {(list) => (
+          <MeterColumns
+            meters={list}
+            dmaId={id}
+            dmas={dmas.data}
+            onPick={(m) => nav({ to: "/map", search: { meter: m.meter_code } })}
+            onPressure={(m) =>
+              nav({ to: "/map", search: { meter: m.meter_code, r, from, to, tab: "an", at: "pressure" } })
+            }
+          />
+        )}
+      </QueryState>
 
       <div className="sec" style={{ marginTop: 16 }}>
         Cảnh báo
@@ -240,8 +286,8 @@ function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; o
                     </span>
                     <span>
                       <small>{EVENT_NUMBER.excess}</small>
-                      <b style={{ color: "var(--leak)" }}>
-                        {a.latest_excess_m3h != null ? `+${f1(a.latest_excess_m3h)} m³/h` : "--"}
+                      <b style={{ color: "var(--leak-t)" }}>
+                        {a.latest_excess_m3h != null ? `${fSigned(a.latest_excess_m3h)} m³/h` : "--"}
                       </b>
                     </span>
                   </div>

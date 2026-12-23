@@ -8,12 +8,14 @@ import { Icon } from "@/components/Icon"
 import { ROLE } from "@/core/labels"
 import { OPERATOR_NAV, SCREENS } from "@/core/nav"
 import { Brand } from "./Brand"
+import { ProfileModal } from "./ProfileModal"
 import { useLogout } from "./useLogout"
 
-export function Rail({ me, onToggle }: { me: Me; onToggle: () => void }) {
+export function Rail({ me, min, onToggle }: { me: Me; min: boolean; onToggle: () => void }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const open = useAlerts({ filter: "open" }).data?.length ?? 0
   const [menu, setMenu] = useState(false)
+  const [profile, setProfile] = useState(false)
   const logout = useLogout()
   const initials = me.full_name
     .split(/\s+/)
@@ -26,11 +28,18 @@ export function Rail({ me, onToggle }: { me: Me; onToggle: () => void }) {
   return (
     <nav className="rail" aria-label="Chức năng">
       <div className="rhead">
-        <Brand sub={me.company?.name} />
+        <Brand />
+        <button
+          type="button"
+          className="rtog"
+          aria-label={min ? "Mở rộng thanh chức năng" : "Thu gọn thanh chức năng"}
+          title={min ? "Mở rộng thanh chức năng" : undefined}
+          aria-expanded={!min}
+          onClick={onToggle}
+        >
+          <Icon name="chevsLeft" size={18} />
+        </button>
       </div>
-      <button type="button" className="rtog" aria-label="Thu gọn thanh chức năng" onClick={onToggle}>
-        <Icon name="chevLeft" size={14} strokeWidth={2} />
-      </button>
       <div className="rlist">
         {OPERATOR_NAV.map((g) => (
           <div key={g.group} style={{ display: "contents" }}>
@@ -46,15 +55,34 @@ export function Rail({ me, onToggle }: { me: Me; onToggle: () => void }) {
         ))}
       </div>
       <div className="rfoot">
-        {menu && (
-          <div className="umenu">
-            <button type="button" className="umi" onClick={logout}>
-              <Icon name="logout" />
-              Đăng xuất
-            </button>
-          </div>
-        )}
-        <button type="button" className="uhead" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+        <div className={`umenu${menu ? " show" : ""}`}>
+          <button
+            type="button"
+            className="umi"
+            onClick={() => {
+              setMenu(false)
+              setProfile(true)
+            }}
+          >
+            <span className="uic">
+              <Icon name="user" size={18} />
+            </span>
+            Thông tin cá nhân
+          </button>
+          <button type="button" className="umi out" onClick={logout}>
+            <span className="uic">
+              <Icon name="logout" size={18} />
+            </span>
+            Đăng xuất
+          </button>
+        </div>
+        <button
+          type="button"
+          className="uhead"
+          aria-label={me.full_name}
+          aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
+        >
           <span className="uava">
             {initials}
             <span className="udot" />
@@ -63,9 +91,12 @@ export function Rail({ me, onToggle }: { me: Me; onToggle: () => void }) {
             <b>{me.full_name}</b>
             <span>{ROLE[me.role]}</span>
           </span>
-          <span className="uchev">▴</span>
+          <span className="uchev">
+            <Icon name="chevLeft" size={14} strokeWidth={2} />
+          </span>
         </button>
       </div>
+      {profile && <ProfileModal me={me} initials={initials} onClose={() => setProfile(false)} />}
     </nav>
   )
 }

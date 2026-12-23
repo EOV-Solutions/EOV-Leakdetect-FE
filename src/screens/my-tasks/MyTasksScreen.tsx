@@ -7,10 +7,10 @@ import type { Task } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
 import { Icon } from "@/components/Icon"
 import { boundsOf, DmaLayer, MapView, MeterLayer } from "@/components/MapView"
-import { AlertFlagTags, PriorityTag, Tag } from "@/components/Tag"
+import { AlertFlagTags, PriorityTag, SignTag, Tag } from "@/components/Tag"
 import { Empty, QueryState } from "@/components/ui"
 import { fDate, fDateTime, fSigned } from "@/core/format"
-import { ALERT_FLAG, ALERT_STATE, EVENT_KIND, EVENT_NUMBER, signLabel } from "@/core/labels"
+import { ALERT_FLAG, ALERT_STATE, EVENT_KIND, EVENT_NUMBER } from "@/core/labels"
 import { PhoneHeader } from "@/layout/PhoneShell"
 import { EventNumbers } from "@/screens/alerts/EventNumbers"
 import { FieldReportView } from "@/screens/alerts/FieldReportView"
@@ -146,7 +146,7 @@ function TaskDetail({ task: t }: { task: Task }) {
         <div className="fk">
           <div>
             <small>{EVENT_NUMBER.excess}</small>
-            <b style={{ color: "var(--leak)" }}>
+            <b style={{ color: "var(--leak-t)" }}>
               {fSigned(a.latest_excess_m3h)}
               {a.latest_excess_m3h != null && <i>m³/h</i>}
             </b>
@@ -204,8 +204,8 @@ function TaskDetail({ task: t }: { task: Task }) {
           <div className="fm" key={m.meter_code}>
             <span className="t">
               <b>{m.name}</b>
-              <small>{signLabel(m.sign)}</small>
             </span>
+            <SignTag sign={m.sign} />
           </div>
         ))}
       </div>

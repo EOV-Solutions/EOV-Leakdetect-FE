@@ -6,16 +6,42 @@ const str = (v: unknown) => (typeof v === "number" ? String(v) : typeof v === "s
 const oneOf = <K extends string>(v: unknown, ks: readonly K[]) => (ks.includes(v as K) ? (v as K) : undefined)
 const flag = (v: unknown) => (v === true || v === "1" || v === 1 ? true : undefined)
 
-/** /map: DMA hoặc đồng hồ đang chọn; khoảng xem số đo của đồng hồ: nút nhanh r (ngày) hoặc from–to. */
+/** /map: DMA hoặc đồng hồ đang chọn; khoảng xem số đo: nút nhanh r (ngày) hoặc from–to; tab của khung đồng hồ;
+ * at = biểu đồ cần cuộn tới khi mở (dùng một lần). */
 export const RANGE_PRESETS = ["1", "7", "30"] as const
 export type MapRangePreset = (typeof RANGE_PRESETS)[number]
-export type MapSearch = { dma?: string; meter?: string; r?: MapRangePreset; from?: string; to?: string }
+export const METER_TABS = ["info", "an"] as const
+export type MeterTab = (typeof METER_TABS)[number]
+export type MapSearch = {
+  dma?: string
+  meter?: string
+  r?: MapRangePreset
+  from?: string
+  to?: string
+  tab?: MeterTab
+  at?: "pressure"
+}
 export const MAP_SEARCH = (s: Record<string, unknown>): MapSearch => ({
   dma: str(s.dma),
   meter: str(s.meter),
   r: oneOf(str(s.r), RANGE_PRESETS),
   from: str(s.from),
   to: str(s.to),
+  tab: oneOf(s.tab, METER_TABS),
+  at: oneOf(s.at, ["pressure"]),
+})
+
+/** /overview: khoảng xem (ngày); biểu đồ đồng hồ tổng đang vẽ áp lực (mặc định) hay lưu lượng;
+ * v = bảng màu hay đường; d, m = các DMA, đồng hồ đang vẽ đường, cách nhau dấu phẩy (chỗ trống là màu đang rỗi). */
+export const OVERVIEW_VIEWS = ["heat", "line"] as const
+export type OverviewView = (typeof OVERVIEW_VIEWS)[number]
+export type OverviewSearch = { r?: MapRangePreset; q?: "flow"; v?: OverviewView; d?: string; m?: string }
+export const OVERVIEW_SEARCH = (s: Record<string, unknown>): OverviewSearch => ({
+  r: oneOf(str(s.r), RANGE_PRESETS),
+  q: oneOf(s.q, ["flow"]),
+  v: oneOf(s.v, OVERVIEW_VIEWS),
+  d: str(s.d),
+  m: str(s.m),
 })
 
 /** /alerts: cảnh báo đang mở xem, bộ lọc danh sách. */

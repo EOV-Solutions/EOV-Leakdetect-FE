@@ -1,29 +1,18 @@
 /** Gói B. Màn Cảnh báo /alerts: danh sách bên trái, chi tiết bên phải. */
 
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { useMemo, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import { useAlert, useAlerts, useMapGeo } from "@/api/queries"
 import type { AlertDetail, AlertListFilter, AlertSummary, LeakEvent } from "@/api/types"
 import { DmaThumb } from "@/components/DmaThumb"
 import { Icon, type IconName } from "@/components/Icon"
-import { AlertFlagTags, EventStatusTag, PriorityTag, Tag } from "@/components/Tag"
+import { AlertFlagTags, PriorityTag, SignTag, Tag } from "@/components/Tag"
 import { Card, Dot, Empty, FilterChips, Kv, QueryState, Ring, Seg } from "@/components/ui"
-import { f0, fDate, fDateTime, fDateTimeY, fSigned } from "@/core/format"
-import {
-  ALERT_FILTER,
-  ALERT_FLAG,
-  ALERT_STATE,
-  CLOSE_REASON,
-  CONCLUSION,
-  CONFIDENCE,
-  EVENT_KIND,
-  OP_TYPE,
-  SEVERITY_REASON,
-  signLabel,
-} from "@/core/labels"
+import { fDate, fDateTime, fDateTimeY, fSigned } from "@/core/format"
+import { ALERT_FILTER, ALERT_FLAG, ALERT_STATE, CLOSE_REASON, CONCLUSION, OP_TYPE } from "@/core/labels"
 import { AssignCard, CloseCard, ConclusionCard, PriorityCard } from "./AlertActions"
 import { AlertCharts } from "./AlertCharts"
-import { EventNumbers } from "./EventNumbers"
+import { EventCard } from "./EventCard"
 import { FieldReportView } from "./FieldReportView"
 
 const FILTERS: AlertListFilter[] = ["open", "overdue", "closed", "all"]
@@ -159,8 +148,12 @@ function AlertRow({
         </small>
       </span>
       <span className="vv">
-        <b>{a.latest_excess_m3h != null ? fSigned(a.latest_excess_m3h) : f0(a.latest_lost_m3)}</b>
-        <small>{a.latest_excess_m3h != null || a.latest_lost_m3 == null ? "m³/h" : "m³"}</small>
+        {a.latest_excess_m3h != null && !a.flags.includes("close_suggested") && (
+          <>
+            <b>{fSigned(a.latest_excess_m3h)}</b>
+            <small>m³/h</small>
+          </>
+        )}
       </span>
     </div>
   )
@@ -228,7 +221,7 @@ function Body({ a }: { a: AlertDetail }) {
               </span>
               <span>
                 <small>{t}</small>
-                <b style={c ? { color: c } : undefined}>{x}</b>
+                <b style={c ? { color: `color-mix(in srgb, ${c} 72%, var(--ink))` } : undefined}>{x}</b>
                 {sub && <em>{sub}</em>}
               </span>
             </div>
@@ -247,7 +240,15 @@ function Body({ a }: { a: AlertDetail }) {
                     onChange={setPick}
                     items={[
                       ["", a.dma_name],
-                      ...a.meters.map((m): [string, string] => [m.meter_code, `${m.name} · ${signLabel(m.sign)}`]),
+                      ...a.meters.map((m): [string, ReactNode] => [
+                        m.meter_code,
+                        <span className="msign" key={m.meter_code}>
+                          <span>
+                            {m.name}
+                            <SignTag sign={m.sign} />
+                          </span>
+                        </span>,
+                      ]),
                     ]}
                   />
                 </div>
@@ -357,53 +358,15 @@ function Body({ a }: { a: AlertDetail }) {
   )
 }
 
-const fEnd = (e: LeakEvent) => {
-  const end = e.ended_at ?? e.retracted_at
-  return end ? fDateTime(end) : "nay"
-}
-
 function Events({ events }: { events: LeakEvent[] }) {
-  const list = [...events].sort((x, y) => y.seq_no - x.seq_no)
   return (
     <Card title="Các lần nghi rò rỉ" extra={<span className="mute small">{events.length} lần</span>}>
       <div className="evl">
-        {list.map((e) => {
-          const gone = e.status === "RETRACTED"
-          const lines = [
-            e.note,
-            e.severity_reasons.length ? e.severity_reasons.map((r) => SEVERITY_REASON[r]).join("; ") : null,
-            `Độ tin cậy: ${CONFIDENCE[e.confidence].toLowerCase()}`,
-          ].filter(Boolean)
-          return (
-            <div
-              key={e.event_code}
-              className={`evr${e.status === "ONGOING" ? " on" : ""}`}
-              style={
-                {
-                  "--c": gone ? "var(--gap)" : e.status === "ONGOING" ? "var(--leak)" : "var(--gap)",
-                  opacity: gone ? 0.7 : 1,
-                } as React.CSSProperties
-              }
-            >
-              <span className="evn">{e.seq_no}</span>
-              <span className="t" style={gone ? { textDecoration: "line-through" } : undefined}>
-                <b>Lần {e.seq_no}</b>
-                <small>
-                  {fDateTime(e.started_at_est)} → {fEnd(e)}
-                  <Dot />
-                  Báo lúc {fDateTime(e.detected_at)}
-                </small>
-                {lines.map((l) => (
-                  <small key={l}>{l}</small>
-                ))}
-                <EventNumbers e={e} />
-              </span>
-              {e.kind !== "LEAK" && <Tag color="var(--gap)">{EVENT_KIND[e.kind]}</Tag>}
-              {e.op_log_overlap.length > 0 && <Tag color="var(--ochre)">Trùng nhật ký vận hành</Tag>}
-              <EventStatusTag status={e.status} />
-            </div>
-          )
-        })}
+        {[...events]
+          .sort((x, y) => y.seq_no - x.seq_no)
+          .map((e) => (
+            <EventCard key={e.event_code} e={e} />
+          ))}
       </div>
     </Card>
   )

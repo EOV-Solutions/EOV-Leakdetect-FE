@@ -8,6 +8,7 @@ import { newClientRef } from "@/api/tasks"
 import type { FieldReportInput, FieldResult, Task } from "@/api/types"
 import { DateTimeInput } from "@/components/DateTimeInput"
 import { Icon } from "@/components/Icon"
+import { Select } from "@/components/Select"
 import { useToast } from "@/components/Toast"
 import { Field } from "@/components/ui"
 import { fromLocalInput, toLocalInput } from "@/core/format"
@@ -98,34 +99,26 @@ export function TaskForm({ task }: { task: Task }) {
         {leak && (
           <>
             <Field label="Hạng mục">
-              <select value={item} onChange={(e) => setItem(e.target.value)}>
-                {Object.entries(FIELD_ITEM).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={item}
+                onChange={setItem}
+                options={Object.entries(FIELD_ITEM).map(([value, label]) => ({ value, label }))}
+              />
             </Field>
             <Field label="Nguyên nhân">
-              <select value={cause} onChange={(e) => setCause(e.target.value)}>
-                <option value="">Chọn nguyên nhân</option>
-                {Object.entries(FIELD_CAUSE).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={cause}
+                onChange={setCause}
+                placeholder="Chọn nguyên nhân"
+                options={Object.entries(FIELD_CAUSE).map(([value, label]) => ({ value, label }))}
+              />
             </Field>
             <div className="f2">
               <Field label="Đường kính (mm)">
                 <input type="number" inputMode="numeric" value={dia} onChange={(e) => setDia(e.target.value)} />
               </Field>
               <Field label="Vật liệu">
-                <select value={mat} onChange={(e) => setMat(e.target.value)}>
-                  {MATERIALS.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
+                <Select value={mat} onChange={setMat} options={MATERIALS.map((m) => ({ value: m, label: m }))} />
               </Field>
             </div>
             <Field label="Lượng nước thất thoát (l/phút)">
