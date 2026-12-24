@@ -10,7 +10,7 @@ export const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name, "vi", { numeric: true })
 
 /** Tên có chấm màu trạng thái đứng trước, cùng màu với ba ô đầu màn. */
-export const DotName = ({ name, status }: { name: string; status: { label: string; color: string } }) => (
+const DotName = ({ name, status }: { name: string; status: { label: string; color: string } }) => (
   <span className="dl" style={{ "--c": status.color } as CSSProperties}>
     <i role="img" aria-label={status.label} title={status.label} />
     <b>{name}</b>

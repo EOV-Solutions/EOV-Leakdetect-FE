@@ -1,7 +1,6 @@
-/* Màn Tổng quan (/overview): bảng các DMA, các đồng hồ tổng. Nạp sau map.css. */
+/* Màn Tổng quan (/overview): bảng các DMA. Nạp sau map.css. */
 
 /* ---------- Bảng xếp hạng (RankTable) ---------- */
-.ovpair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:14px;align-items:start;margin-top:14px}
 .dtb{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .dtb th{padding:0 10px 8px;text-align:left;vertical-align:bottom;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap}
 .dtb th button{text-align:inherit;min-height:0;padding:0;border:0;background:none;box-shadow:none;color:inherit;font:inherit;cursor:pointer}
@@ -23,7 +22,6 @@
 .dtb col.sp14{width:24%}
 .dtb.c2 col.nm{width:31%}
 .dtb col.wd{width:19%}
-.ovpair .c3 col.sp14{width:22.5%}
 .dtb .dn{display:block;color:var(--ink);text-decoration:none}
 /* Chấm ngang dòng đầu của tên; tên hai dòng thì dòng sau thẳng với dòng trước */
 .dtb .dn .dl{display:flex;align-items:flex-start;gap:8px;min-width:0}

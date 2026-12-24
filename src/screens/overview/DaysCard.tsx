@@ -9,7 +9,7 @@ import { NETWORK } from "@/core/labels"
 import { byName, DmaName } from "./DmaName"
 import { DayBars, RankTable } from "./RankTable"
 
-export const minutes = (v: number | null | undefined) => (v == null ? "--" : fMinutes(v))
+const minutes = (v: number | null | undefined) => (v == null ? "--" : fMinutes(v))
 
 export function DaysCard() {
   const days = useDmaDays()

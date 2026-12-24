@@ -76,7 +76,6 @@ export const qk = {
   overview: ["overview"] as const,
   dmaNights: ["network", "nights"] as const,
   dmaDays: ["network", "days"] as const,
-  meterPressure: ["network", "pressure"] as const,
   notifications: ["notifications"] as const,
 }
 
@@ -177,8 +176,6 @@ export const useDmaNights = () =>
   useQuery({ queryKey: qk.dmaNights, queryFn: overview.getDmaNights, refetchInterval: EVERY_5_MIN })
 export const useDmaDays = () =>
   useQuery({ queryKey: qk.dmaDays, queryFn: overview.getDmaDays, refetchInterval: EVERY_5_MIN })
-export const useMeterPressure = () =>
-  useQuery({ queryKey: qk.meterPressure, queryFn: overview.getMeterPressure, refetchInterval: EVERY_5_MIN })
 export const useNotifications = () =>
   useQuery({ queryKey: qk.notifications, queryFn: notifications.listNotifications, refetchInterval: 60_000 })
 
@@ -198,7 +195,6 @@ export function prefetchScreens(qc: QueryClient, role: MeRole) {
           { queryKey: qk.dmas, queryFn: dmas.listDmas },
           { queryKey: qk.dmaNights, queryFn: overview.getDmaNights },
           { queryKey: qk.dmaDays, queryFn: overview.getDmaDays },
-          { queryKey: qk.meterPressure, queryFn: overview.getMeterPressure },
           allMeters,
           { queryKey: qk.alerts("open"), queryFn: () => alerts.listAlerts({ filter: "open" }) },
           { queryKey: qk.alerts("all"), queryFn: () => alerts.listAlerts({ filter: "all" }) },

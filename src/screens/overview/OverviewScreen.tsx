@@ -1,5 +1,5 @@
 /**
- * Màn Tổng quan /overview: cả mạng lưới, nhiều DMA và nhiều đồng hồ tổng đặt cạnh nhau.
+ * Màn Tổng quan /overview: cả mạng lưới, nhiều DMA đặt cạnh nhau.
  * Chi tiết một DMA, một đồng hồ xem ở màn Bản đồ.
  */
 
@@ -11,7 +11,6 @@ import { ALERT_FLAG, ALERT_STATE, DMA_STATUS, METER_STATUS } from "@/core/labels
 import { AlertRow, OpRow } from "../map/parts"
 import { DaysCard } from "./DaysCard"
 import { NightsCard } from "./NightsCard"
-import { PressureCard } from "./PressureCard"
 
 /** Số dòng của mỗi khối bên phải; xem hết ở màn riêng. */
 const SIDE_ROWS = 3
@@ -25,12 +24,11 @@ export function OverviewScreen() {
         <>
           <Top o={o} />
           <div className="ovcols" style={{ marginTop: 14 }}>
-            <NightsCard />
+            <div className="stk">
+              <NightsCard />
+              <DaysCard />
+            </div>
             <Side geo={geo} />
-          </div>
-          <div className="ovpair">
-            <DaysCard />
-            <PressureCard />
           </div>
         </>
       )}

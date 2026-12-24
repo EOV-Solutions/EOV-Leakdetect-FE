@@ -249,8 +249,6 @@ export const NETWORK = {
   recentDays: "14 ngày gần nhất",
   abnormal: "Thời gian bất thường",
   missing: "Thời gian thiếu dữ liệu",
-  lowest: "Áp lực thấp nhất",
-  below: "Thời gian thấp hơn mức",
 } as const
 
 /** Nút chọn nhanh khoảng xem. */

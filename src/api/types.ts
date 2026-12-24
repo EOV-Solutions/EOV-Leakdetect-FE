@@ -568,22 +568,6 @@ export interface NetworkDmaDays {
   dmas: DmaDays[]
 }
 
-/** Áp lực từng ngày của một đồng hồ: thấp nhất (m), số phút thấp hơn khoảng bình thường.
- * `lowest_at`, `lower`, `upper`: lúc áp lực thấp nhất của ngày cuối và khoảng bình thường lúc đó. */
-export interface MeterPressureDays {
-  meter_code: string
-  name: string
-  lowest: (number | null)[]
-  below: (number | null)[]
-  lowest_at: IsoTime | null
-  lower: number | null
-  upper: number | null
-}
-export interface NetworkPressureDays {
-  day: string | null
-  meters: MeterPressureDays[]
-}
-
 /* ---------- thông báo ---------- */
 
 export type NotificationKind =
