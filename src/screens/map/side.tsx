@@ -3,6 +3,7 @@
  * (ẩn thanh chức năng và thanh trên, khung chiếm nửa màn).
  */
 
+import { useNavigate, useSearch } from "@tanstack/react-router"
 import {
   type CSSProperties,
   createContext,
@@ -14,6 +15,8 @@ import {
   useState,
 } from "react"
 import { IconButton } from "@/components/Icon"
+import { Tabs } from "@/components/ui"
+import type { PanelTab } from "@/core/search"
 
 const KEY = "ld-side-w"
 const MIN_W = 530
@@ -99,4 +102,35 @@ export function useSidePanel() {
 
   const style = { "--side-w": max && half ? "50%" : `${w}px` } as CSSProperties
   return { wrapRef, style, onDragStart, ctx: { max, toggle } }
+}
+
+type PanelTabItem = [PanelTab, string]
+export const METER_TABS: PanelTabItem[] = [
+  ["info", "Thông tin"],
+  ["flow", "Phân tích lưu lượng"],
+  ["pressure", "Phân tích áp lực"],
+]
+/** AI chỉ phân tích lưu lượng của DMA; áp lực là của từng đồng hồ, nằm ở tab Đồng hồ. */
+export const DMA_TABS: PanelTabItem[] = [
+  ["info", "Đồng hồ"],
+  ["flow", "Phân tích lưu lượng"],
+  ["alerts", "Cảnh báo"],
+]
+
+/** Tab đang mở của khung DMA, khung đồng hồ, nằm trên đường dẫn (?tab=…); không có, hoặc khung không có tab đó, thì là tab đầu. */
+export function usePanelTab(tabs: PanelTabItem[]): PanelTab {
+  const { tab } = useSearch({ from: "/_app/map" })
+  return tabs.some(([k]) => k === tab) && tab ? tab : "info"
+}
+
+export function PanelTabs({ tabs }: { tabs: PanelTabItem[] }) {
+  const nav = useNavigate()
+  const s = useSearch({ from: "/_app/map" })
+  return (
+    <Tabs
+      value={usePanelTab(tabs)}
+      onChange={(t) => nav({ to: "/map", search: { ...s, tab: t === "info" ? undefined : t }, replace: true })}
+      items={tabs}
+    />
+  )
 }

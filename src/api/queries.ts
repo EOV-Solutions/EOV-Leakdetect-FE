@@ -12,6 +12,7 @@ import {
   type QueryKey,
   queryOptions,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
@@ -42,11 +43,12 @@ import type {
   OpLogUpdate,
   PeriodQuery,
   PriorityInput,
+  Reading,
+  ReadingStats,
   SeriesQuery,
   SysCompanyInput,
   SysUserInput,
   UserInput,
-  UsualOf,
   Uuid,
 } from "./types"
 
@@ -55,6 +57,7 @@ export const qk = {
   me: ["me"] as const,
   dmas: ["dmas"] as const,
   dma: (id: Uuid) => ["dmas", id] as const,
+  dmaBalance: (id: Uuid, from: IsoTime, to: IsoTime) => ["dma-balance", id, from, to] as const,
   meters: (dma_id?: Uuid) => ["meters", { dma_id }] as const,
   meter: (code: string) => ["meter", code] as const,
   readings: (code: string, from: IsoTime, to: IsoTime) => ["readings", code, from, to] as const,
@@ -71,9 +74,9 @@ export const qk = {
   users: ["users"] as const,
   teams: ["teams"] as const,
   overview: ["overview"] as const,
-  networkSeries: (kind: string, days: string, ids: string[]) => ["network", kind, days, ...ids] as const,
   dmaNights: ["network", "nights"] as const,
-  againstUsual: (of: UsualOf, days: string) => ["network", "usual", of, days] as const,
+  dmaDays: ["network", "days"] as const,
+  meterPressure: ["network", "pressure"] as const,
   notifications: ["notifications"] as const,
 }
 
@@ -85,6 +88,13 @@ export const useMe = () => useQuery(meQuery)
 export const useDmas = () => useQuery({ queryKey: qk.dmas, queryFn: dmas.listDmas })
 export const useDma = (id: Uuid | undefined) =>
   useQuery({ queryKey: qk.dma(id ?? ""), queryFn: () => dmas.getDma(id!), enabled: !!id })
+/** Đổi khoảng xem: giữ hình cũ tới khi có số mới (nơi dùng đặt key theo vùng). */
+export const useDmaBalance = (id: Uuid, from: IsoTime, to: IsoTime) =>
+  useQuery({
+    queryKey: qk.dmaBalance(id, from, to),
+    queryFn: () => dmas.getDmaBalance(id, from, to),
+    placeholderData: keepPreviousData,
+  })
 export const useMeters = (dma_id?: Uuid) =>
   useQuery({ queryKey: qk.meters(dma_id), queryFn: () => meters.listMeters({ dma_id }) })
 export const useMeter = (code: string | undefined) =>
@@ -103,6 +113,31 @@ export const useReadingStats = (code: string | undefined, from: IsoTime, to: Iso
     enabled: !!code,
     placeholderData: keepPreviousData,
   })
+/** Số đo và số liệu của nhiều đồng hồ trong cùng khoảng, theo thứ tự `codes`; dùng chung bộ nhớ với khung đồng hồ. */
+export const useReadingsOf = (codes: string[], from: IsoTime, to: IsoTime) => {
+  const rows = useQueries({
+    queries: codes.map((c) => ({
+      queryKey: qk.readings(c, from, to),
+      queryFn: () => meters.getReadings(c, from, to),
+      placeholderData: keepPreviousData<Reading[]>,
+    })),
+  })
+  const stats = useQueries({
+    queries: codes.map((c) => ({
+      queryKey: qk.readingStats(c, from, to),
+      queryFn: () => meters.getReadingStats(c, from, to),
+      placeholderData: keepPreviousData<ReadingStats>,
+    })),
+  })
+  const all = [...rows, ...stats]
+  return {
+    rows: rows.map((q) => q.data ?? []),
+    stats: stats.map((q) => q.data),
+    isPending: all.some((q) => q.isPending),
+    isError: all.some((q) => q.isError),
+    isPlaceholderData: all.some((q) => q.isPlaceholderData),
+  }
+}
 export const useRawReadings = (code: string | undefined, from: IsoTime, to: IsoTime, offset: number, limit: number) =>
   useQuery({
     queryKey: qk.rawReadings(code ?? "", from, to, offset, limit),
@@ -138,24 +173,12 @@ export const useTeams = () => useQuery({ queryKey: qk.teams, queryFn: admin.list
 export const useOverview = () => useQuery({ queryKey: qk.overview, queryFn: overview.getOverview })
 /** Số đo mới về mỗi 5 phút. */
 const EVERY_5_MIN = 5 * 60_000
-export const useNetworkSeries = (days: string, kind: "dma_id" | "meter_code", chosen: string[]) => {
-  const ids = [...chosen].sort()
-  return useQuery({
-    queryKey: qk.networkSeries(kind, days, ids),
-    queryFn: () => overview.getNetworkSeries(days, kind, ids),
-    placeholderData: keepPreviousData,
-    refetchInterval: EVERY_5_MIN,
-  })
-}
-export const useAgainstUsual = (days: string, of: UsualOf) =>
-  useQuery({
-    queryKey: qk.againstUsual(of, days),
-    queryFn: () => overview.getAgainstUsual(days, of),
-    placeholderData: keepPreviousData,
-    refetchInterval: EVERY_5_MIN,
-  })
 export const useDmaNights = () =>
   useQuery({ queryKey: qk.dmaNights, queryFn: overview.getDmaNights, refetchInterval: EVERY_5_MIN })
+export const useDmaDays = () =>
+  useQuery({ queryKey: qk.dmaDays, queryFn: overview.getDmaDays, refetchInterval: EVERY_5_MIN })
+export const useMeterPressure = () =>
+  useQuery({ queryKey: qk.meterPressure, queryFn: overview.getMeterPressure, refetchInterval: EVERY_5_MIN })
 export const useNotifications = () =>
   useQuery({ queryKey: qk.notifications, queryFn: notifications.listNotifications, refetchInterval: 60_000 })
 
@@ -174,6 +197,8 @@ export function prefetchScreens(qc: QueryClient, role: MeRole) {
           geo,
           { queryKey: qk.dmas, queryFn: dmas.listDmas },
           { queryKey: qk.dmaNights, queryFn: overview.getDmaNights },
+          { queryKey: qk.dmaDays, queryFn: overview.getDmaDays },
+          { queryKey: qk.meterPressure, queryFn: overview.getMeterPressure },
           allMeters,
           { queryKey: qk.alerts("open"), queryFn: () => alerts.listAlerts({ filter: "open" }) },
           { queryKey: qk.alerts("all"), queryFn: () => alerts.listAlerts({ filter: "all" }) },

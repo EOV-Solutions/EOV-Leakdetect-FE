@@ -18,6 +18,17 @@ export function meterStatus(m: Meter | undefined, dmas: Dma[] | undefined): Mete
   return leak ? "leak" : "ok"
 }
 
+/** Đồng hồ của một DMA: vào trước, ra sau, rồi theo mã. */
+export function inOrder(meters: Meter[], dmaId: string): Meter[] {
+  const sign = (m: Meter) => m.links.find((l) => !l.valid_to && l.dma_id === dmaId)?.sign ?? 0
+  return [...meters].sort((a, b) => sign(b) - sign(a) || a.meter_code.localeCompare(b.meter_code))
+}
+
+export const METER_HUES = 6
+/** Mỗi đồng hồ một màu, giữ nguyên ở mọi biểu đồ của tab. Quá số màu thì màu xám. */
+export const meterColors = (meters: Meter[]) =>
+  new Map(meters.map((m, i) => [m.meter_code, i < METER_HUES ? `var(--m${i + 1})` : "var(--off)"]))
+
 /** Biểu tượng đồng hồ tổng (mSvg của demo). */
 export function MeterIcon({ color, ring, size = 22 }: { color: string; ring?: string; size?: number }) {
   return (
@@ -96,7 +107,7 @@ export function MeterRow({
   onPressure?: () => void
 }) {
   const links = hideLinks ? [] : m.links.filter((l) => !l.valid_to).sort((a, b) => b.sign - a.sign)
-  const pressure = <Num label="Áp lực" v={m.last_p} unit="m" />
+  const pressure = <Num label="Áp lực" v={m.last_p} unit="m" at={m.last_p_at} />
   return (
     <div className="li mr2 mrow2">
       <span className="mb">
@@ -123,7 +134,7 @@ export function MeterRow({
       </span>
       <span className="mns">
         <span className="mn">
-          <Num label="Lưu lượng" v={m.last_q} unit="m³/h" />
+          <Num label="Lưu lượng" v={m.last_q} unit="m³/h" at={m.last_q_at} />
         </span>
         {onPressure && m.last_p != null ? (
           <button type="button" className="mn" onClick={onPressure}>
@@ -137,18 +148,20 @@ export function MeterRow({
   )
 }
 
-const Num = ({ label, v, unit }: { label: string; v: number | null; unit: string }) => (
+/** Số mới nhất và thời điểm của chính nó. */
+const Num = ({ label, v, unit, at }: { label: string; v: number | null; unit: string; at: string | null }) => (
   <>
     <small>{label}</small>
     <b>
       {f2(v)}
       {v != null && <i>{unit}</i>}
     </b>
+    {v != null && <small>{fDateTime(at)}</small>}
   </>
 )
 
-/** Dòng cảnh báo; bấm mở /alerts?id=. */
-export function AlertRow({ a, geo }: { a: AlertSummary; geo?: MapGeo }) {
+/** Dòng cảnh báo; bấm mở /alerts?id=. `brief` (màn Tổng quan): chỉ tên DMA, mã cảnh báo và nhãn. */
+export function AlertRow({ a, geo, brief }: { a: AlertSummary; geo?: MapGeo; brief?: boolean }) {
   const g = geo?.dmas.find((d) => d.dma_id === a.dma_id)?.geometry
   const closed = a.state === "closed"
   return (
@@ -158,12 +171,16 @@ export function AlertRow({ a, geo }: { a: AlertSummary; geo?: MapGeo }) {
         <b>{a.dma_name}</b>
         <small>
           {a.alert_no}
-          <Dot />
-          {fDateTime(a.alerted_at)}
-          {a.event_count > 1 && (
+          {!brief && (
             <>
               <Dot />
-              {a.event_count} lần
+              {fDateTime(a.alerted_at)}
+              {a.event_count > 1 && (
+                <>
+                  <Dot />
+                  {a.event_count} lần
+                </>
+              )}
             </>
           )}
         </small>
@@ -172,10 +189,12 @@ export function AlertRow({ a, geo }: { a: AlertSummary; geo?: MapGeo }) {
           <AlertFlagTags flags={a.flags} />
         </span>
       </span>
-      <span className="vv">
-        <b>{closed ? "--" : fSigned(a.latest_excess_m3h)}</b>
-        <small>m³/h</small>
-      </span>
+      {!brief && (
+        <span className="vv">
+          <b>{closed ? "--" : fSigned(a.latest_excess_m3h)}</b>
+          <small>m³/h</small>
+        </span>
+      )}
     </Link>
   )
 }

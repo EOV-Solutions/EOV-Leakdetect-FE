@@ -20,6 +20,7 @@ import {
 import type { Series, SeriesEvent, SeriesPoint } from "@/api/types"
 import { f1, f2, fDate, fDateTime, fDateTimeY, round2 } from "@/core/format"
 import { CHART_LEGEND } from "@/core/labels"
+import { nice, sharedUnit, tall, withUnit } from "./plot"
 import { Legend } from "./ui"
 
 export interface ExtraLine {
@@ -46,14 +47,16 @@ export type ChartRange = [number, number] | null
 export interface SeriesChartProps {
   series: Series
   height?: number
+  /** Khung rộng thì cao lên theo (màn Bản đồ). */
+  grow?: boolean
   /** Ẩn mức bình thường và dải (ví dụ biểu đồ áp lực). */
   plain?: boolean
   /** Chỉ tô đoạn nghi rò rỉ của các mã này; không truyền thì tô mọi đoạn nghi rò rỉ. */
   eventCodes?: string[]
   /** Đường thêm cùng trục, cùng số điểm với series.points. */
   extraLines?: ExtraLine[]
-  /** So sánh nhiều đối tượng: chỉ vẽ extraLines; series chỉ cho trục thời gian và đơn vị, không tô thiếu dữ liệu. */
-  compare?: boolean
+  /** Các đường ngang hàng (mỗi đồng hồ một đường): chỉ coi là thiếu dữ liệu khi mọi đường đều trống. */
+  peers?: boolean
   /** Vạch dọc tại thời điểm này (ví dụ bắt đầu nghi rò rỉ). */
   markTs?: string | null
   /** Thời điểm đang trỏ ở biểu đồ khác cùng trục thời gian: vạch mảnh và chấm trên đường số đo. */
@@ -104,21 +107,6 @@ const LEAK_COLOR = "var(--leak)"
 const leaksOf = (series: Series): Map<string, SeriesEvent> =>
   new Map((series.events ?? []).filter((e) => e.kind === "LEAK").map((e) => [e.event_code, e]))
 
-function nice(lo: number, hi: number, n: number) {
-  const r = hi - lo || 1
-  const s0 = r / n
-  const p = 10 ** Math.floor(Math.log10(s0))
-  const f = s0 / p
-  const st = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p
-  const out: number[] = []
-  // Mốc cuối luôn >= hi để không cắt đỉnh.
-  for (let v = Math.floor(lo / st) * st; ; v += st) {
-    out.push(Math.round(v / st) * st)
-    if (v >= hi - st * 0.001) break
-  }
-  return out
-}
-
 /** Các đoạn liên tiếp thoả điều kiện: [i0, i1]. */
 function spans(n: number, test: (i: number) => boolean) {
   const out: [number, number][] = []
@@ -132,7 +120,7 @@ function spans(n: number, test: (i: number) => boolean) {
 }
 
 /** Trục thời gian hai tầng: mốc giờ (nếu có bước giờ) và dải ngày có vạch ngăn; vạch ngày mờ trong vùng vẽ. */
-function TimeAxis({
+export function TimeAxis({
   t0,
   t1,
   hourStep,
@@ -284,8 +272,8 @@ function offBand(p: SeriesPoint): { label: string; by: number } | null {
 const valueName = (s: Series) =>
   s.quantity === "pressure" ? CHART_LEGEND.pressure : s.grain === "night" ? CHART_LEGEND.night : CHART_LEGEND.value
 
-/** Một dòng khi rê chuột: tiêu đề và giá trị, màu chữ như chú giải. Đơn vị ghi chung ở dòng cuối. */
-function TipRow({ color, band, label, value }: { color: string; band?: boolean; label: string; value: string }) {
+/** Một dòng khi rê chuột: tiêu đề và giá trị, màu chữ như chú giải. Có từ hai số thì đơn vị ghi chung ở dòng cuối. */
+export function TipRow({ color, band, label, value }: { color: string; band?: boolean; label: string; value: string }) {
   return (
     <div className={band ? "tr band" : "tr"} style={{ "--c": color } as CSSProperties}>
       <span>{label}</span>
@@ -297,10 +285,11 @@ function TipRow({ color, band, label, value }: { color: string; band?: boolean; 
 export function SeriesChart({
   series,
   height = 220,
-  plain: plainProp,
+  grow,
+  plain,
   eventCodes,
   extraLines = NO_LINES,
-  compare,
+  peers,
   markTs,
   syncTs,
   view: viewProp,
@@ -315,7 +304,6 @@ export function SeriesChart({
   activeBand,
   onHoverBand,
 }: SeriesChartProps) {
-  const plain = plainProp || compare
   const T = T0 + (bands?.length ? LANE_H + 8 : 0)
   const gid = `ga${useId().replace(/[^\w-]/g, "")}`
   const box = useRef<HTMLDivElement>(null)
@@ -375,7 +363,7 @@ export function SeriesChart({
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
   })
-  const h = height
+  const h = grow ? tall(height, w) : height
   const night = series.grain === "night"
   // Trục thời gian hai tầng (giờ hh:mm + dải ngày) khi điểm theo 15 phút/giờ; bước giờ chọn cho đủ chỗ chữ.
   const tAt = (f: number) => {
@@ -390,33 +378,29 @@ export function SeriesChart({
   const hourStep = !night && pxMs ? (HOUR_STEPS.find((k) => k * HOUR * pxMs >= 46) ?? null) : null
   const dated = !night && pxMs > 0
   const B = hourStep ? B2 : B1
-  // Trục tung theo phần đang xem (phóng to thì số co giãn theo).
   const i0 = Math.max(0, Math.floor(va))
   const i1 = Math.min(n - 1, Math.ceil(vb))
   const seen = (i: number) => i >= i0 && i <= i1
-  const vals: number[] = []
-  pts.forEach((p, i) => {
-    if (!seen(i)) return
-    if (p.value != null) vals.push(p.value)
-    if (!plain && p.lower != null) vals.push(p.lower)
-    if (!plain && p.upper != null) vals.push(p.upper)
-  })
-  for (const l of extraLines)
-    l.values.forEach((v, i) => {
-      if (v != null && seen(i)) vals.push(v)
-    })
   // Ngưỡng cố định: theo từng điểm (mỗi khung giờ một mức) nếu có, không thì một mức cho cả chuỗi.
   const perDayFixed = pts.some((p) => p.fixed_upper != null || p.fixed_lower != null)
-  if (perDayFixed) {
-    pts.forEach((p, i) => {
-      if (!seen(i)) return
-      if (p.fixed_upper != null) vals.push(p.fixed_upper)
-      if (p.fixed_lower != null) vals.push(p.fixed_lower)
-    })
-  } else {
-    if (series.fixed_upper != null) vals.push(series.fixed_upper)
-    if (series.fixed_lower != null) vals.push(series.fixed_lower)
+  /** Mọi số được vẽ từ điểm a đến điểm b. */
+  const drawn = (a: number, b: number) => {
+    const out: number[] = []
+    const add = (v: number | null | undefined) => v != null && out.push(v)
+    for (let i = a; i <= b; i++) {
+      const p = pts[i]
+      add(p.value)
+      if (!plain) for (const v of [p.lower, p.upper]) add(v)
+      for (const l of extraLines) add(l.values[i])
+      if (perDayFixed) for (const v of [p.fixed_upper, p.fixed_lower]) add(v)
+    }
+    return out
   }
+  // Trục tung theo phần đang xem (phóng to thì số co giãn theo). Phần đang xem trống mà khoảng đã chọn có số
+  // thì vẫn vẽ, trục tung theo cả khoảng: chỗ trống là đoạn thiếu dữ liệu, không phải "Không có dữ liệu".
+  let vals = drawn(i0, i1)
+  if (!vals.length && view) vals = drawn(0, n - 1)
+  if (!perDayFixed) for (const v of [series.fixed_upper, series.fixed_lower]) if (v != null) vals.push(v)
 
   if (!n || !vals.length)
     return (
@@ -509,7 +493,7 @@ export function SeriesChart({
   const now = Date.now()
   const half = pw / (vb - va) / 2
   const gapPath = () =>
-    spans(n, (i) => pts[i].value == null && tsMs[i] <= now)
+    spans(n, (i) => pts[i].value == null && tsMs[i] <= now && !(peers && extraLines.some((l) => l.values[i] != null)))
       .map(([a, b]) => {
         const gx = x(a) - half
         return `M${gx.toFixed(2)} ${T}H${Math.max(gx + 1, x(b) + half).toFixed(2)}V${h - B}H${gx.toFixed(2)}Z`
@@ -562,7 +546,7 @@ export function SeriesChart({
   if (!kept.current || key.some((v, i) => v !== kept.current?.key[i]))
     kept.current = {
       key,
-      gaps: compare ? null : <path d={gapPath()} fill="var(--gap)" opacity=".22" />,
+      gaps: <path d={gapPath()} fill="var(--gap)" opacity=".22" />,
       lines: (
         <>
           {!plain && bandArea()}
@@ -613,7 +597,7 @@ export function SeriesChart({
               d={path((i) => l.values[i] ?? null)}
               fill="none"
               stroke={l.color}
-              strokeWidth="1.8"
+              strokeWidth={peers ? 2 : 1.8}
               strokeLinecap="round"
               strokeLinejoin="round"
               strokeDasharray={l.dash ? "5 4" : undefined}
@@ -642,14 +626,6 @@ export function SeriesChart({
       ),
     }
   const plot = kept.current
-  const dotsAt = (i: number) =>
-    compare &&
-    extraLines.map((l) => {
-      const v = l.values[i]
-      return v == null ? null : (
-        <circle key={l.id ?? l.name} cx={x(i)} cy={y(v)} r="4" fill={l.color} stroke="var(--panel)" strokeWidth="2" />
-      )
-    })
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -673,11 +649,19 @@ export function SeriesChart({
   }
 
   const hp = hover ? pts[hover.i] : null
+  const peersAt = (i: number): { id?: string; name: string; color: string; value: number | null }[] =>
+    extraLines.map((l) => ({ id: l.id, name: l.name, color: l.color, value: l.values[i] ?? null }))
   const off = hp && offBand(hp)
+  // Chỉ có một số thì đơn vị nằm cạnh số.
+  const shared = sharedUnit(series.unit, plain ? 1 + extraLines.length : 2)
+  const say = (v: number | null | undefined) => (shared ? f2(v) : withUnit(f2(v), series.unit))
   const tipStyle: CSSProperties | undefined = hover
     ? {
         display: "block",
-        top: Math.min(hover.y + 14, window.innerHeight - TIP_H),
+        top: Math.max(
+          8,
+          Math.min(hover.y + 14, window.innerHeight - (peers ? 90 + (extraLines.length + 1) * 20 : TIP_H)),
+        ),
         // Sát mép phải thì mở sang trái con trỏ.
         ...(hover.x + 14 + TIP_W > window.innerWidth
           ? { right: window.innerWidth - hover.x + 14 }
@@ -769,7 +753,6 @@ export function SeriesChart({
         {sync >= 0 && sync >= va && sync <= vb && (
           <g>
             <line x1={x(sync)} x2={x(sync)} y1={T} y2={h - B} stroke="var(--line2)" />
-            {dotsAt(sync)}
             {pts[sync].value != null && (
               <circle
                 cx={x(sync)}
@@ -785,7 +768,20 @@ export function SeriesChart({
         {hover && (
           <g>
             <line x1={x(hover.i)} x2={x(hover.i)} y1={T} y2={h - B} stroke="var(--line2)" />
-            {dotsAt(hover.i)}
+            {peers &&
+              peersAt(hover.i).map((l) =>
+                l.value == null ? null : (
+                  <circle
+                    key={l.id ?? l.name}
+                    cx={x(hover.i)}
+                    cy={y(l.value)}
+                    r="4.5"
+                    fill={l.color}
+                    stroke="var(--panel)"
+                    strokeWidth="2"
+                  />
+                ),
+              )}
             {hp?.value != null && (
               <circle
                 cx={x(hover.i)}
@@ -803,17 +799,33 @@ export function SeriesChart({
         <div id="ctip" style={tipStyle}>
           <h5>{night ? `Đêm ${fDate(hp.ts)}` : fDateTimeY(hp.ts)}</h5>
           {bandAt(tsMs[hover.i]) && <div className="bd">{bandAt(tsMs[hover.i])?.name}</div>}
-          {/* Điểm bất thường: dòng số thực tế chuyển đỏ. */}
-          {!compare && (
-            <TipRow
-              color={hp.is_anomaly ? "var(--red)" : valueColor}
-              label={valueLabel ?? valueName(series)}
-              value={f2(hp.value)}
-            />
+          {peers ? (
+            [
+              { id: "0", name: valueLabel ?? valueName(series), color: valueColor, value: hp.value },
+              ...peersAt(hover.i),
+            ]
+              // Cao xuống thấp như thứ tự các đường trên hình; đồng hồ thiếu số ở cuối.
+              .sort((a, b) => (b.value ?? -1e9) - (a.value ?? -1e9))
+              .map((l) => (
+                <div key={l.id ?? l.name}>
+                  <i style={{ background: l.color }} />
+                  <span>{l.name}</span>
+                  <b>{say(l.value)}</b>
+                </div>
+              ))
+          ) : (
+            <>
+              {/* Điểm bất thường: dòng số thực tế chuyển đỏ. */}
+              <TipRow
+                color={hp.is_anomaly ? "var(--red)" : valueColor}
+                label={valueLabel ?? valueName(series)}
+                value={say(hp.value)}
+              />
+              {extraLines.map((l) => (
+                <TipRow key={l.id ?? l.name} color={l.color} label={l.name} value={f2(l.values[hover.i])} />
+              ))}
+            </>
           )}
-          {extraLines.map((l) => (
-            <TipRow key={l.id ?? l.name} color={l.color} label={l.name} value={f2(l.values[hover.i])} />
-          ))}
           {!plain && (
             <>
               <TipRow color="var(--pipe)" label={CHART_LEGEND.normal} value={f2(hp.normal)} />
@@ -830,7 +842,7 @@ export function SeriesChart({
               )}
             </>
           )}
-          <div className="un">Đơn vị: {series.unit}</div>
+          {shared && <div className="un">Đơn vị: {series.unit}</div>}
         </div>
       )}
     </div>

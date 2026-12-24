@@ -9,8 +9,9 @@ import type { DmaMapStatus, MapGeo, Overview } from "@/api/types"
 import { Card, FilterChips, QueryState, Ring } from "@/components/ui"
 import { ALERT_FLAG, ALERT_STATE, DMA_STATUS, METER_STATUS } from "@/core/labels"
 import { AlertRow, OpRow } from "../map/parts"
-import { CompareCharts } from "./CompareCharts"
+import { DaysCard } from "./DaysCard"
 import { NightsCard } from "./NightsCard"
+import { PressureCard } from "./PressureCard"
 
 /** Số dòng của mỗi khối bên phải; xem hết ở màn riêng. */
 const SIDE_ROWS = 3
@@ -27,7 +28,10 @@ export function OverviewScreen() {
             <NightsCard />
             <Side geo={geo} />
           </div>
-          <CompareCharts />
+          <div className="ovpair">
+            <DaysCard />
+            <PressureCard />
+          </div>
         </>
       )}
     </QueryState>
@@ -142,7 +146,7 @@ function Side({ geo }: { geo: MapGeo | undefined }) {
       >
         <div className="list mlist">
           <QueryState q={alerts} empty={<div className="empty">Không có</div>}>
-            {(l) => l.slice(0, SIDE_ROWS).map((a) => <AlertRow key={a.alert_id} a={a} geo={geo} />)}
+            {(l) => l.slice(0, SIDE_ROWS).map((a) => <AlertRow key={a.alert_id} a={a} geo={geo} brief />)}
           </QueryState>
         </div>
       </Card>

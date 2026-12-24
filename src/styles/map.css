@@ -74,7 +74,7 @@
 @media(max-width:440px){.dtime{width:100px}.dgrid button span{width:30px;height:30px}.dpick section{padding:12px 8px}}
 
 /* ---------- Thẻ biểu đồ ---------- */
-.sidem .ccard{border-color:var(--line);border-radius:14px;box-shadow:0 1px 2px rgb(15 23 42/.04),0 6px 18px -12px rgb(15 23 42/.16);scroll-margin-top:66px}
+.sidem .ccard{border-color:var(--line);border-radius:14px;box-shadow:0 1px 2px rgb(15 23 42/.04),0 6px 18px -12px rgb(15 23 42/.16)}
 /* Đang tải thì mờ cả thẻ, chú giải cũng mờ; chỉ giữ rõ tên và ô chọn ngày. */
 .ccard>:not(header),.ccard>header>:not(h4,.pday){transition:opacity .2s}
 .ccard.busy>:not(header),.ccard.busy>header>:not(h4,.pday){opacity:.3}
@@ -90,7 +90,7 @@
 .pcard.busy::after{top:165px}
 
 /* Ô rê chuột biểu đồ: tiêu đề và giá trị, đơn vị chung ở dòng cuối. */
-#ctip{min-width:200px;max-width:300px;padding:10px 12px;border-color:var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(8px);box-shadow:0 2px 6px rgb(15 23 42/.06),0 14px 32px -10px rgb(15 23 42/.26);font-variant-numeric:tabular-nums}
+#ctip{min-width:200px;max-width:340px;padding:10px 12px;border-color:var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(8px);box-shadow:0 2px 6px rgb(15 23 42/.06),0 14px 32px -10px rgb(15 23 42/.26);font-variant-numeric:tabular-nums}
 #ctip .bd{margin:-2px 0 2px}
 #ctip .tr{color:var(--c);line-height:1.75}
 #ctip .tr.band{color:color-mix(in srgb,var(--c) 72%,var(--panel))}
@@ -149,6 +149,7 @@
 .mrow2 .mn{display:grid;flex:none;gap:1px;min-width:64px;padding:4px 6px;border-radius:var(--r);text-align:right;line-height:1.25}
 .mrow2 .mn+.mn{min-width:56px}
 .mrow2 .mn small{color:var(--mute);font-size:var(--fs-xs);font-weight:500}
+.mrow2 .mn b+small{font-variant-numeric:tabular-nums;white-space:nowrap}
 .mrow2 .mn b{font-size:var(--fs-m);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mrow2 .mn i{margin-left:3px;color:var(--mute);font-size:var(--fs-xs);font-style:normal;font-weight:500}
 .mrow2 button.mn{position:relative;z-index:1}
@@ -206,3 +207,61 @@ button.legend.lg-min{display:flex;align-items:center;gap:6px;min-height:34px;pad
 /* Dòng đồng hồ: chiều vào, ra là nhãn */
 .mr2 .t small.msign{display:flex;flex-wrap:wrap;align-items:center;gap:3px 10px;margin-top:3px}
 .msign>span{display:inline-flex;align-items:center;gap:6px}
+
+/* ---------- Vào, ra, còn lại của DMA (screens/map/BalanceCard.tsx) ---------- */
+.bstep{font-size:var(--fs-s);color:var(--mute)}
+.blg{display:grid;gap:5px;margin-bottom:10px;font-size:var(--fs-s);color:var(--mute)}
+.blg>div{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.blg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.blg i.off{background:color-mix(in srgb,var(--gap) 26%,var(--panel))}
+.chart .boff{fill:color-mix(in srgb,var(--gap) 18%,transparent)}
+.chart .bhov{fill:color-mix(in srgb,var(--mute) 12%,transparent)}
+.chart text.bsub{font-weight:700;fill:var(--ink)}
+.chart .bsub tspan{font-weight:500;fill:var(--mute)}
+.chart text.bval{font-weight:600;fill:var(--ink)}
+#ctip .bgrp{display:block;padding-bottom:5px;margin-bottom:5px;border-bottom:1px solid var(--line)}
+#ctip .bgrp>div{line-height:1.7}
+#ctip .bsum{font-weight:700}
+#ctip em{flex:none;width:48px;font-style:normal;font-weight:500;text-align:right;color:var(--mute)}
+#ctip .miss{font-weight:500;color:var(--mute)}
+
+/* ---------- Mỗi đồng hồ của DMA một màu (parts.tsx, meterColors); bốn màu đầu đã kiểm tra, cả với mắt mù màu ---------- */
+:root{--m1:light-dark(#2563eb,#3f87f5);--m2:light-dark(#f47230,#e76624);--m3:light-dark(#00a98a,#00a888);--m4:light-dark(#5b21b6,#c4a1ff);--m5:light-dark(#d99000,#d28e05);--m6:light-dark(#0891b2,#2ba3c4)}
+/* Áp lực các đồng hồ (screens/map/PressureLinesCard.tsx): tên đồng hồ là chú giải, bấm để làm nổi một đường */
+.mpick{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px -6px}
+.mpick button{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:0 8px 0 6px;border:1px solid transparent;border-radius:8px;background:none;box-shadow:none;color:var(--mute);font-weight:500}
+.mpick button:hover{background:var(--soft);color:var(--ink)}
+.mpick button[aria-pressed=true]{border-color:var(--line2);background:var(--panel);color:var(--ink);font-weight:600}
+.mpick i{flex:none;width:14px;height:3px;border-radius:2px}
+
+/* ---------- Các thẻ của một tab: một cột, mỗi thẻ một hàng; khung rộng thì hình to ra, số liệu không giãn theo ---------- */
+.cgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;margin:14px 0}
+.cgrid>.ccard{margin:0}
+@container (min-width:760px){
+  .ccard .kstats,.ccard .kpis{grid-template-columns:repeat(auto-fit,minmax(160px,240px))}
+}
+/* Hàng số liệu (screens/map/PanelKpis.tsx): của tab là thẻ trắng, của biểu đồ là ô nền nhạt */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px;margin:2px 0 10px}
+.kpis>div{min-width:0;padding:7px 9px;border-radius:10px;background:var(--soft)}
+.kpis span{display:block;font-size:11.5px;color:var(--mute)}
+.kpis b{display:block;margin-top:2px;font-size:15px;font-weight:700;line-height:1.3;color:var(--ink);font-variant-numeric:tabular-nums}
+.kpis small{margin-left:3px;font-size:10.5px;font-weight:500;color:var(--mute)}
+.kpis em{display:block;margin-top:1px;font-size:11.5px;font-style:normal;color:var(--mute)}
+.kpis.tab{grid-template-columns:repeat(var(--k),minmax(0,1fr));gap:8px;margin:0}
+@container (min-width:760px){.kpis.tab{grid-template-columns:repeat(var(--n),minmax(0,1fr))}}
+/* Hai dòng (khung DMA): tiêu đề có ngày giờ nên cần ô rộng hơn */
+.kpis.tab.brief{grid-template-columns:repeat(2,minmax(0,1fr))}
+@container (min-width:760px){.kpis.tab.brief{grid-template-columns:repeat(var(--k),minmax(0,1fr))}}
+.kpis small.of{margin-left:8px;font-size:12px}
+.kpis.tab>div{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:var(--sh1)}
+.kpis.tab b{font-size:18px}
+.kpis .bad b{color:color-mix(in srgb,var(--red) 80%,var(--ink))}
+
+/* Chú giải của biểu đồ cột, chấm, bản đồ nhiệt (components/plot.tsx) */
+.blg i.dot{border-radius:50%}
+.blg i.tick{width:14px;height:2px;border-radius:0;vertical-align:4px}
+.hscale{font-size:var(--fs-s);color:var(--mute);display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.hscale em{display:inline-block;width:90px;height:9px;border-radius:3px}
+.hscale b{font-weight:600;color:var(--ink)}
+#ctip .tpair{display:block}
+#ctip .tpair>div{display:flex;align-items:center;gap:6px}

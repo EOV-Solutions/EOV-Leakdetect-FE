@@ -11,8 +11,8 @@ import { Card, Kpis, QueryState, Seg } from "@/components/ui"
 import { daysAgo, f2, fDate, fMinutes, fPct, fTimeDate, round2 } from "@/core/format"
 import { CHART_LEGEND, CHART_STAT, PERIOD_HEAD, RANGE_LABEL } from "@/core/labels"
 import { type MapRangePreset, RANGE_PRESETS } from "@/core/search"
-import { floorTo, iso, MIN15, type Range, RangeFields } from "../map/charts"
-import { onFrames, useShown } from "../map/grid"
+import { MIN15, type Range, RangeFields } from "../map/charts"
+import { floorTo, iso, onFrames, useShown } from "../map/grid"
 
 const DAY = 86400e3
 const last = (s: Series) => [...s.points].reverse().find((p) => p.value != null)
@@ -21,7 +21,7 @@ const last = (s: Series) => [...s.points].reverse().find((p) => p.value != null)
 type Pick = "leak" | MapRangePreset | { from: string; to: string }
 
 /** Khoảng xem kết thúc ở số đo cuối; cảnh báo đã đóng thì ở lúc đóng. */
-function rangeOf(pick: Pick, a: AlertDetail, lastReading: string | null): Range {
+function rangeOf(pick: Pick, a: AlertDetail, lastReading: string | null): Omit<Range, "lastMs"> {
   if (typeof pick === "object")
     return { ...pick, fromMs: Date.parse(pick.from), toMs: Date.parse(pick.to), preset: null }
   const ends = [lastReading, a.closed_at].filter((x): x is string => !!x).map((x) => Date.parse(x))

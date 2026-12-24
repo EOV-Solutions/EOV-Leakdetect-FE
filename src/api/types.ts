@@ -53,6 +53,22 @@ export interface Dma {
   open_alert_no: string | null
 }
 
+/** Nước vào, ra, còn lại của một DMA, m³/h, từng khung 15 phút liền nhau kể từ `from`. */
+export interface DmaBalance {
+  from: IsoTime | null
+  /** Vào trước, ra sau. */
+  meters: { meter_code: string; name: string; sign: 1 | -1 }[]
+  /** flows[k]: lưu lượng từng khung của `meters[k]`. */
+  flows: (number | null)[][]
+  /** Cả ba trống: khung đó thiếu số của ít nhất một đồng hồ. */
+  in: (number | null)[]
+  out: (number | null)[]
+  net: (number | null)[]
+  avg_in: number | null
+  avg_out: number | null
+  avg_net: number | null
+}
+
 /** Đồng hồ tổng gửi số hay không: quá 1 giờ không có số là "Mất tín hiệu" (trạng thái của app). */
 export type MeterSending = "ok" | "no_data"
 
@@ -73,13 +89,15 @@ export interface Meter {
   monitored: boolean
   sending: MeterSending
   last_reading_at: IsoTime | null
-  /** Lưu lượng cuối (m³/h) và thời điểm của số đó. */
+  /** Lưu lượng thuận cuối (m³/h) và thời điểm của số đó: ba số cuối có thể khác thời điểm nhau. */
   last_q: number | null
   last_q_at: IsoTime | null
-  /** Lưu lượng ngược cuối (m³/h). */
+  /** Lưu lượng nghịch cuối (m³/h) và thời điểm của số đó. */
   last_q_rev: number | null
-  /** Áp lực cuối (m). */
+  last_q_rev_at: IsoTime | null
+  /** Áp lực cuối (m) và thời điểm của số đó. */
   last_p: number | null
+  last_p_at: IsoTime | null
   /** Điểm đo đầu tiên. */
   first_reading_at: IsoTime | null
   links: MeterDmaLink[]
@@ -193,6 +211,9 @@ export interface ReadingStats {
   p_avg: number | null
   p_min: number | null
   p_max: number | null
+  /** Lúc áp lực thấp nhất, cao nhất (nhiều lần thì lần đầu). */
+  p_min_at: IsoTime | null
+  p_max_at: IsoTime | null
   /** Tổng lượng nước thuận (m³). */
   volume_m3: number | null
   n: number
@@ -521,33 +542,46 @@ export interface Overview {
   analysed_until: IsoTime | null
 }
 
-/** Lưu lượng, áp lực của mọi DMA, mọi đồng hồ tổng: phần tử thứ i là khung from + i × 15 phút. */
-export interface NetworkSeries {
-  from: IsoTime | null
-  to: IsoTime | null
-  dmas: { dma_id: Uuid; name: string; flow: (number | null)[] }[]
-  meters: { meter_code: string; name: string; flow: (number | null)[]; pressure: (number | null)[] }[]
-}
-
-/** Lưu lượng ban đêm (m³/h) của một DMA; `nights` xếp cũ trước, cuối là đêm `night`; `usual` = mức giữa 7 đêm trước. */
+/** Lưu lượng ban đêm (m³/h) của một DMA; `nights` xếp cũ trước, cuối là đêm `night`; `lower`–`upper` = khoảng bình thường của đêm đó (AI). */
 export interface DmaNight {
   dma_id: Uuid
   name: string
   nights: (number | null)[]
-  usual: number | null
+  lower: number | null
+  upper: number | null
 }
 export interface DmaNights {
   night: string | null
   dmas: DmaNight[]
 }
 
-export type UsualOf = "dma_flow" | "meter_flow" | "meter_pressure"
-/** Số từng ô thời gian (ô thứ i bắt đầu lúc from + i × step_minutes) và mức giữa cùng giờ của 7 ngày trước ô đó. */
-export interface AgainstUsual {
-  from: IsoTime | null
-  to: IsoTime | null
-  step_minutes: number
-  rows: { id: string; name: string; values: (number | null)[]; usual: (number | null)[] }[]
+/** Từng ngày của một DMA, cũ trước, cuối là ngày `day`: số phút AI đánh dấu bất thường, số phút không có lưu lượng.
+ * null: chưa có khoảng bình thường để đánh giá; chưa có số đo, chưa gắn đồng hồ. */
+export interface DmaDays {
+  dma_id: Uuid
+  name: string
+  abnormal: (number | null)[]
+  missing: (number | null)[]
+}
+export interface NetworkDmaDays {
+  day: string | null
+  dmas: DmaDays[]
+}
+
+/** Áp lực từng ngày của một đồng hồ: thấp nhất (m), số phút thấp hơn khoảng bình thường.
+ * `lowest_at`, `lower`, `upper`: lúc áp lực thấp nhất của ngày cuối và khoảng bình thường lúc đó. */
+export interface MeterPressureDays {
+  meter_code: string
+  name: string
+  lowest: (number | null)[]
+  below: (number | null)[]
+  lowest_at: IsoTime | null
+  lower: number | null
+  upper: number | null
+}
+export interface NetworkPressureDays {
+  day: string | null
+  meters: MeterPressureDays[]
 }
 
 /* ---------- thông báo ---------- */
@@ -591,7 +625,9 @@ export interface MapGeo {
 /* ---------- quản trị hệ thống ---------- */
 
 export interface EkmapParam {
+  /** Tên kênh trên eKMap; `alt` là tên khác của kênh đó ở vài đồng hồ. */
   key: string
+  alt?: string[]
   factor: number
 }
 

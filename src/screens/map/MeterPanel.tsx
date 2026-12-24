@@ -1,39 +1,38 @@
 /**
  * Khung đồng hồ trên màn Bản đồ /map (?meter=…).
- * Thông tin: chi tiết đồng hồ, biểu đồ Q+/Q− và áp lực, bảng số đo gốc, xuất Excel.
- * Phân tích: lưu lượng, áp lực phủ dải bình thường, theo khung giờ, lưu lượng đêm (charts.tsx, chung với khung vùng).
- * Tab đang mở nằm trên đường dẫn (?tab=an). Hai tab dùng chung khoảng thời gian trên đường dẫn (?r=1|7|30 hoặc ?from=…&to=…). Số đo đọc từ DB của app.
+ * Thông tin: chi tiết đồng hồ, biểu đồ lưu lượng thuận, nghịch và áp lực, bảng số đo gốc, xuất Excel.
+ * Phân tích lưu lượng, Phân tích áp lực: phủ dải bình thường, theo khung giờ, lưu lượng đêm (charts.tsx, lưu lượng chung với khung vùng).
+ * Tab đang mở nằm trên đường dẫn (?tab=flow|pressure). Các tab dùng chung khoảng thời gian trên đường dẫn (?r=1|7|30 hoặc ?from=…&to=…). Số đo đọc từ DB của app.
  */
 
-import { Link, useNavigate, useSearch } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { type ReactNode, useMemo, useState } from "react"
 import { exportReadingsUrl } from "@/api/meters"
 import { useDmas, useMeter, useRawReadings, useReadingStats, useReadings } from "@/api/queries"
-import type { Meter, Reading, Series } from "@/api/types"
+import type { Meter } from "@/api/types"
 import { Icon } from "@/components/Icon"
 import { Pager } from "@/components/Pager"
 import { type ChartRange, type ExtraLine, SeriesChart, SeriesLegend } from "@/components/SeriesChart"
 import { DataTable } from "@/components/Table"
 import { MeterStatusTag, SignTag } from "@/components/Tag"
-import { QueryState, Tabs } from "@/components/ui"
-import { f1, f2, fDateTimeY } from "@/core/format"
-import type { MeterTab } from "@/core/search"
-import { AnalysisCharts, ChartCard, floorTo, iso, MIN15, type Range, RangeBar, useRange } from "./charts"
-import { useShown } from "./grid"
+import { QueryState } from "@/components/ui"
+import { f2, fDateTimeY } from "@/core/format"
+import type { PanelTab } from "@/core/search"
+import { ChartCard, Stats } from "./card"
+import { FlowCharts, PressureCharts, type Range, RangeBar, useRange } from "./charts"
+import { onReadingFrames, readingSeries, useShown } from "./grid"
+import { CoverageCard } from "./MeterDays"
+import { useDayPick } from "./PeriodCard"
 import { meterStatus } from "./parts"
-import { SideTools } from "./side"
+import { METER_TABS, PanelTabs, SideTools, usePanelTab } from "./side"
 
 const PAGE_SIZES = [20, 50]
 const SIZE_KEY = "map-raw-rows"
 
 export function MeterPanel({ code, onClose }: { code: string; onClose: () => void }) {
-  const nav = useNavigate()
   const q = useMeter(code)
   const dmas = useDmas().data
-  const s = useSearch({ from: "/_app/map" })
-  const tab = s.tab ?? "info"
-  const setTab = (t: MeterTab) =>
-    nav({ to: "/map", search: { ...s, tab: t === "info" ? undefined : t }, replace: true })
+  const tab = usePanelTab(METER_TABS)
   return (
     <>
       <div className="row">
@@ -46,14 +45,7 @@ export function MeterPanel({ code, onClose }: { code: string; onClose: () => voi
             <div className="row" style={{ margin: "8px 0" }}>
               <MeterStatusTag status={meterStatus(m, dmas)} />
             </div>
-            <Tabs
-              value={tab}
-              onChange={setTab}
-              items={[
-                ["info", "Thông tin"],
-                ["an", "Phân tích"],
-              ]}
-            />
+            <PanelTabs tabs={METER_TABS} />
             <MeterBody m={m} tab={tab} />
           </>
         )}
@@ -62,37 +54,36 @@ export function MeterPanel({ code, onClose }: { code: string; onClose: () => voi
   )
 }
 
-function MeterBody({ m, tab }: { m: Meter; tab: MeterTab }) {
+function MeterBody({ m, tab }: { m: Meter; tab: PanelTab }) {
   const [r, set] = useRange({ first: m.first_reading_at, last: m.last_reading_at })
+  // Hai tab phân tích xem cùng một ngày.
+  const dayPick = useDayPick(r)
   return (
     <>
       {tab === "info" && <MeterCards m={m} />}
       <RangeBar r={r} set={set} />
-      {tab === "info" ? <MeterInfo m={m} r={r} /> : <AnalysisCharts target={{ meter_code: m.meter_code }} r={r} />}
+      {tab === "pressure" ? (
+        <PressureCharts code={m.meter_code} r={r} dayPick={dayPick} />
+      ) : tab === "flow" ? (
+        <FlowCharts target={{ meter_code: m.meter_code }} r={r} dayPick={dayPick} />
+      ) : (
+        <MeterInfo m={m} r={r} />
+      )}
     </>
-  )
-}
-
-/** Hàng số liệu của một biểu đồ. */
-function Stats({ items }: { items: { label: string; value: number | null; unit: string; digits?: 1 | 2 }[] }) {
-  return (
-    <div className="kstats">
-      {items.map((x) => (
-        <div key={x.label}>
-          <span>{x.label}</span>
-          <b>
-            {x.value == null ? "--" : x.digits === 1 ? f1(x.value) : f2(x.value)}
-            {x.value != null && <small>{x.unit}</small>}
-          </b>
-        </div>
-      ))}
-    </div>
   )
 }
 
 /* ---------------------------------------------------------------- Thông tin */
 
-const unit = (v: number | null, u: string) => (v == null ? "--" : `${f2(v)} ${u}`)
+/** Số mới nhất kèm thời điểm của chính nó: lưu lượng và áp lực có thể dừng ở hai lúc khác nhau. */
+const Latest = ({ v, unit, at }: { v: number | null; unit: string; at: string | null }) =>
+  v == null ? (
+    "--"
+  ) : (
+    <>
+      {f2(v)} {unit} <small>({fDateTimeY(at)})</small>
+    </>
+  )
 
 function MeterCards({ m }: { m: Meter }) {
   // Vào trước, ra sau.
@@ -118,56 +109,20 @@ function MeterCards({ m }: { m: Meter }) {
       </div>
       <div className="box">
         <h3>Dữ liệu SCADA</h3>
-        <dl className="kv">
+        <dl className="kv kvt">
           <Row k="Bắt đầu có dữ liệu" v={fDateTimeY(m.first_reading_at)} />
-          <Row k="Mới nhất" v={fDateTimeY(m.last_reading_at)} />
-          <Row k="Q+ mới nhất" v={unit(m.last_q, "m³/h")} />
-          <Row k="Q− mới nhất" v={unit(m.last_q_rev, "m³/h")} />
-          <Row k="P mới nhất" v={unit(m.last_p, "m")} />
+          <Row k="Thời điểm có dữ liệu mới nhất" v={fDateTimeY(m.last_reading_at)} />
+          <Row k="Lưu lượng thuận mới nhất" v={<Latest v={m.last_q} unit="m³/h" at={m.last_q_at} />} />
+          <Row k="Lưu lượng nghịch mới nhất" v={<Latest v={m.last_q_rev} unit="m³/h" at={m.last_q_rev_at} />} />
+          <Row k="Áp lực mới nhất" v={<Latest v={m.last_p} unit="m" at={m.last_p_at} />} />
         </dl>
       </div>
     </div>
   )
 }
 
-/** Số đo → đủ mọi khung 15 phút (khung không có số = thiếu dữ liệu). */
-function grid(rs: Reading[], fromMs: number, toMs: number) {
-  const by = new Map(rs.map((x) => [new Date(x.ts).getTime(), x]))
-  const ts: string[] = []
-  const rows: (Reading | undefined)[] = []
-  for (let t = floorTo(fromMs, MIN15); t < toMs; t += MIN15) {
-    ts.push(iso(t))
-    rows.push(by.get(t))
-  }
-  return { ts, rows }
-}
-
-function toSeries(g: ReturnType<typeof grid>, key: "q" | "p"): Series {
-  return {
-    meter_code: null,
-    dma_id: null,
-    grain: "15m",
-    quantity: key === "p" ? "pressure" : "flow",
-    source: "readings",
-    unit: key === "p" ? "m" : "m³/h",
-    fixed_lower: null,
-    fixed_upper: null,
-    points: g.ts.map((ts, i) => ({
-      ts,
-      value: g.rows[i]?.[key] ?? null,
-      normal: null,
-      lower: null,
-      upper: null,
-      ref_normal: null,
-      is_anomaly: false,
-      event_code: null,
-      enough_data: !!g.rows[i],
-    })),
-    op_log_spans: [],
-    events: [],
-  }
-}
-
+const FLOW_FWD = "Lưu lượng thuận"
+const FLOW_REV = "Lưu lượng nghịch"
 const Q_COLOR = "var(--c-q)"
 const QR_COLOR = "var(--c-qr)"
 const P_COLOR = "var(--c-p)"
@@ -180,12 +135,12 @@ function MeterInfo({ m, r }: { m: Meter; r: Range }) {
   const [view, setView] = useState<ChartRange>(null)
   const shown = useShown(q, r)
   const { flow, pres, extra } = useMemo(() => {
-    const g = grid(q.data ?? [], shown.fromMs, shown.toMs)
+    const g = onReadingFrames(q.data ?? [], shown.fromMs, shown.toMs)
     const rev = g.rows.map((x) => x?.q_rev ?? null)
     const extra: ExtraLine[] = rev.some((v) => v != null && v !== 0)
-      ? [{ name: "Q−", values: rev, color: QR_COLOR }]
+      ? [{ name: FLOW_REV, values: rev, color: QR_COLOR }]
       : []
-    return { flow: toSeries(g, "q"), pres: toSeries(g, "p"), extra }
+    return { flow: readingSeries(g, "q"), pres: readingSeries(g, "p"), extra }
   }, [q.data, shown.fromMs, shown.toMs])
   return (
     <>
@@ -196,7 +151,14 @@ function MeterInfo({ m, r }: { m: Meter; r: Range }) {
               title="Lưu lượng"
               busy={q.isPlaceholderData}
               legend={
-                <SeriesLegend series={flow} plain valueLabel="Q+" valueColor={Q_COLOR} extraLines={extra} omitLone />
+                <SeriesLegend
+                  series={flow}
+                  plain
+                  valueLabel={FLOW_FWD}
+                  valueColor={Q_COLOR}
+                  extraLines={extra}
+                  omitLone
+                />
               }
               stats={
                 <Stats
@@ -212,10 +174,11 @@ function MeterInfo({ m, r }: { m: Meter; r: Range }) {
               <SeriesChart
                 series={flow}
                 height={190}
+                grow
                 plain
                 area
                 valueColor={Q_COLOR}
-                valueLabel="Q+"
+                valueLabel={FLOW_FWD}
                 extraLines={extra}
                 markTs={pick}
                 syncTs={hover}
@@ -242,6 +205,7 @@ function MeterInfo({ m, r }: { m: Meter; r: Range }) {
               <SeriesChart
                 series={pres}
                 height={160}
+                grow
                 plain
                 area
                 valueLabel="Áp lực"
@@ -257,6 +221,7 @@ function MeterInfo({ m, r }: { m: Meter; r: Range }) {
           </>
         )}
       </QueryState>
+      <CoverageCard code={m.meter_code} r={r} />
       <HistoryTable key={`${r.from}|${r.to}`} code={m.meter_code} r={r} pick={pick} onPick={setPick} />
     </>
   )
@@ -329,8 +294,8 @@ function HistoryTable({
             rowClassName={(x) => (pickMs === new Date(x.measured_at).getTime() ? "on" : "")}
             columns={[
               { key: "t", title: "Thời điểm", render: (x) => fDateTimeY(x.measured_at) },
-              { key: "q", title: <Th t="Lưu lượng thuận" u="m³/h" />, num: true, render: (x) => f2(x.flow_fwd) },
-              { key: "qr", title: <Th t="Lưu lượng nghịch" u="m³/h" />, num: true, render: (x) => f2(x.flow_rev) },
+              { key: "q", title: <Th t={FLOW_FWD} u="m³/h" />, num: true, render: (x) => f2(x.flow_fwd) },
+              { key: "qr", title: <Th t={FLOW_REV} u="m³/h" />, num: true, render: (x) => f2(x.flow_rev) },
               { key: "p", title: <Th t="Áp lực" u="m" />, num: true, render: (x) => f2(x.pressure) },
             ]}
           />

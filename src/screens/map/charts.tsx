@@ -4,33 +4,31 @@
  */
 
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { useMemo } from "react"
 import { useSeries } from "@/api/queries"
 import { DateTimeInput } from "@/components/DateTimeInput"
 import { Icon } from "@/components/Icon"
-import { type ChartRange, SeriesChart, SeriesLegend } from "@/components/SeriesChart"
-import { Loading, QueryState, Seg } from "@/components/ui"
+import { SeriesChart, SeriesLegend } from "@/components/SeriesChart"
+import { QueryState, Seg } from "@/components/ui"
 import { fromLocalInput, toLocalInput } from "@/core/format"
-import { CHART_LEGEND, RANGE_LABEL } from "@/core/labels"
+import { CHART_LEGEND, DMA_CHART, RANGE_LABEL } from "@/core/labels"
 import { type MapRangePreset, type MapSearch, RANGE_PRESETS } from "@/core/search"
-import { onFrames, useShown } from "./grid"
-import { PeriodCard, useDayPick } from "./PeriodCard"
+import { ChartCard, Waiting } from "./card"
+import { FlowDays, FlowKpis, PressureDays, PressureKpis, useDays } from "./DayCharts"
+import { floorTo, iso, onFrames, onNights, useShown } from "./grid"
+import { PeriodCard, type useDayPick } from "./PeriodCard"
 
 export const MIN15 = 15 * 60e3
-const HOUR = 3600e3
 const DAY = 86400e3
-const VN_OFF = 7 * HOUR
 const EARLIEST = "2000-01-01T00:00"
-
-/** Đầu khung theo giờ VN. */
-export const floorTo = (ms: number, step: number) => Math.floor((ms + VN_OFF) / step) * step - VN_OFF
-export const iso = (ms: number) => new Date(ms).toISOString()
 
 export interface Range {
   from: string
   to: string
   fromMs: number
   toMs: number
+  /** Cuối khung của số đo cuối cùng: giờ, ngày sau đó chưa có số. */
+  lastMs: number
   preset: MapRangePreset | null
 }
 
@@ -46,6 +44,7 @@ type SetRange = (r: Pick<MapSearch, "r" | "from" | "to">) => void
 export function useRange(b: Bounds): [Range, SetRange] {
   const s = useSearch({ from: "/_app/map" })
   const nav = useNavigate()
+  const lastMs = floorTo(new Date(b.last ?? Date.now()).getTime(), MIN15) + MIN15
   let fromMs: number
   let toMs: number
   let preset: MapRangePreset | null = null
@@ -56,7 +55,7 @@ export function useRange(b: Bounds): [Range, SetRange] {
     toMs = t
   } else {
     preset = s.r ?? "1"
-    toMs = floorTo(new Date(b.last ?? Date.now()).getTime(), MIN15) + MIN15
+    toMs = lastMs
     fromMs = toMs - Number(preset) * DAY
   }
   // Trước số đo đầu tiên trong DB không có gì để vẽ: biểu đồ bắt đầu từ đó.
@@ -64,11 +63,11 @@ export function useRange(b: Bounds): [Range, SetRange] {
   if (first != null && first > fromMs && first < toMs) fromMs = first
   const set = (r: Pick<MapSearch, "r" | "from" | "to">) =>
     nav({ to: "/map", search: { dma: s.dma, meter: s.meter, tab: s.tab, ...r } })
-  return [{ from: iso(fromMs), to: iso(toMs), fromMs, toMs, preset }, set]
+  return [{ from: iso(fromMs), to: iso(toMs), fromMs, toMs, lastMs, preset }, set]
 }
 
 /** Hai ô từ – đến của thanh khoảng xem. */
-export function RangeFields({ r, set }: { r: Range; set: SetRange }) {
+export function RangeFields({ r, set }: { r: Omit<Range, "lastMs">; set: SetRange }) {
   const now = toLocalInput(new Date().toISOString())
   /** Đổi một đầu; vượt qua đầu kia thì dời cả khoảng, giữ độ dài. */
   const move = (side: "from" | "to", v: string) => {
@@ -118,129 +117,78 @@ export function RangeBar({ r, set }: { r: Range; set: SetRange }) {
   )
 }
 
-/** Thẻ biểu đồ: tên bên trái, chú giải bên phải, biểu đồ bên dưới. */
-export function ChartCard({
-  title,
-  legend,
-  stats,
-  busy,
-  id,
-  children,
+type DayPick = ReturnType<typeof useDayPick>
+
+/** Tab Phân tích lưu lượng của DMA, đồng hồ: theo thời gian, theo khung giờ của một ngày, ban đêm. */
+export function FlowCharts({
+  target,
+  r,
+  dayPick,
 }: {
-  title: string
-  legend?: ReactNode
-  stats?: ReactNode
-  /** Đang lấy số của khoảng mới: hình cũ mờ đi. */
-  busy?: boolean
-  id?: string
-  children: ReactNode
+  target: { meter_code: string } | { dma_id: string }
+  r: Range
+  dayPick: DayPick
 }) {
-  return (
-    <section className={`ccard${busy ? " busy" : ""}`} id={id}>
-      <header>
-        <h4>{title}</h4>
-        {legend}
-      </header>
-      {stats}
-      {children}
-    </section>
+  const names = "meter_code" in target ? { flow: CHART_LEGEND.inflow, night: CHART_LEGEND.night } : DMA_CHART
+  const flow = useSeries({ ...target, grain: "15m", from: r.from, to: r.to })
+  const night = useSeries({ ...target, grain: "night", from: iso(floorTo(r.fromMs, DAY)), to: r.to })
+  const { fromMs, toMs, lastMs } = useShown(night, r)
+  const nights = useMemo(
+    () => night.data && onNights(night.data, { fromMs, toMs, lastMs }),
+    [night.data, fromMs, toMs, lastMs],
   )
-}
-
-/** Chỗ của một biểu đồ đang tải lần đầu, giữ sẵn chiều cao để khung không nhảy. */
-function Waiting({ title, height }: { title: string; height: number }) {
   return (
-    <ChartCard title={title}>
-      <Loading height={height} />
-    </ChartCard>
-  )
-}
-
-/**
- * Các biểu đồ phân tích. Vùng: lưu lượng theo thời gian, theo khung giờ của một ngày, ban đêm.
- * Đồng hồ: thêm áp lực (không cộng trừ thành áp lực của vùng được), ngay dưới lưu lượng, cùng trục thời gian:
- * trỏ, phóng to ở biểu đồ này thì biểu đồ kia theo.
- */
-export function AnalysisCharts({ target, r }: { target: { meter_code: string } | { dma_id: string }; r: Range }) {
-  const meter = "meter_code" in target ? target.meter_code : null
-  const span = { grain: "15m", from: r.from, to: r.to } as const
-  const flow = useSeries({ ...target, ...span })
-  const pres = useSeries(meter ? { meter_code: meter, ...span, quantity: "pressure" } : null)
-  // Lưu lượng đêm: ít nhất 30 đêm tính tới cuối khoảng.
-  const night = useSeries({
-    ...target,
-    grain: "night",
-    from: iso(Math.min(r.fromMs, r.toMs - 30 * DAY)),
-    to: r.to,
-  })
-  // Đủ mọi khung 15 phút của khoảng: hai biểu đồ thẳng hàng theo giờ, khung không có số thì để trống đúng chỗ.
-  const fr = useShown(flow, r)
-  const pr = useShown(pres, r)
-  const f = useMemo(() => flow.data && onFrames(flow.data, fr.fromMs, fr.toMs), [flow.data, fr.fromMs, fr.toMs])
-  const p = useMemo(() => pres.data && onFrames(pres.data, pr.fromMs, pr.toMs), [pres.data, pr.fromMs, pr.toMs])
-  const [hover, setHover] = useState<string | null>(null)
-  const [view, setView] = useState<ChartRange>(null)
-  const linked = meter ? { syncTs: hover, onHoverTs: setHover, view, onView: setView } : {}
-  const dayPick = useDayPick(r.toMs - 1)
-  const flowTitle = meter ? "Lưu lượng" : CHART_LEGEND.inflow
-  useScrollToPressure(!flow.isPending && !pres.isPending)
-  return (
-    <>
-      {flow.isPending ? (
-        <Waiting title={flowTitle} height={210} />
-      ) : (
-        <QueryState q={flow}>
-          {(s) => (
-            <ChartCard title={flowTitle} legend={<SeriesLegend series={f ?? s} />} busy={flow.isPlaceholderData}>
-              <SeriesChart series={f ?? s} height={210} ariaLabel={flowTitle} {...linked} />
-            </ChartCard>
-          )}
-        </QueryState>
-      )}
-      {meter &&
-        (pres.isPending ? (
-          <Waiting title={PRESSURE} height={190} />
-        ) : (
-          <QueryState q={pres}>
-            {(s) => (
-              <ChartCard
-                title={PRESSURE}
-                id={PRESSURE_ID}
-                legend={<SeriesLegend series={p ?? s} />}
-                busy={pres.isPlaceholderData}
-              >
-                <SeriesChart series={p ?? s} height={190} ariaLabel={PRESSURE} {...linked} />
-              </ChartCard>
-            )}
-          </QueryState>
-        ))}
+    <div className="cgrid">
+      {flow.data && <FlowKpis s={flow.data} night={nights} dma={"dma_id" in target} />}
+      <TimeChart title={names.flow} q={flow} r={r} />
       <PeriodCard target={target} dayPick={dayPick} />
-      {meter && <PeriodCard target={target} quantity="pressure" dayPick={dayPick} />}
       {night.isPending ? (
-        <Waiting title={CHART_LEGEND.night} height={180} />
+        r.toMs - r.fromMs > 2 * DAY && <Waiting title={names.night} height={180} />
       ) : (
         <QueryState q={night}>
-          {(s) => (
-            <ChartCard title={CHART_LEGEND.night} legend={<SeriesLegend series={s} />} busy={night.isPlaceholderData}>
-              <SeriesChart series={s} height={180} ariaLabel={CHART_LEGEND.night} />
-            </ChartCard>
-          )}
+          {() =>
+            // Một đêm thì không có đường để vẽ.
+            nights &&
+            nights.points.length > 1 && (
+              <ChartCard title={names.night} legend={<SeriesLegend series={nights} />} busy={night.isPlaceholderData}>
+                <SeriesChart series={nights} height={180} grow ariaLabel={names.night} />
+              </ChartCard>
+            )
+          }
         </QueryState>
       )}
-    </>
+      <FlowDays target={target} r={r} night={nights} />
+    </div>
   )
 }
 
-const PRESSURE = "Áp lực"
-const PRESSURE_ID = "ap-luc"
+/** Tab Phân tích áp lực của đồng hồ: theo thời gian, theo khung giờ của một ngày. */
+export function PressureCharts({ code, r, dayPick }: { code: string; r: Range; dayPick: DayPick }) {
+  const target = { meter_code: code }
+  const q = useSeries({ ...target, grain: "15m", from: r.from, to: r.to, quantity: "pressure" })
+  const d = useDays(target, r, "pressure")
+  return (
+    <div className="cgrid">
+      {q.data && <PressureKpis s={q.data} days={d.whole} />}
+      <TimeChart title="Áp lực" q={q} r={r} />
+      <PeriodCard target={target} quantity="pressure" dayPick={dayPick} />
+      <PressureDays code={code} r={r} d={d} />
+    </div>
+  )
+}
 
-/** Mở từ nút áp lực ở khung vùng (?at=pressure): cuộn tới biểu đồ áp lực một lần, rồi bỏ khỏi đường dẫn. */
-function useScrollToPressure(ready: boolean) {
-  const s = useSearch({ from: "/_app/map" })
-  const nav = useNavigate()
-  useEffect(() => {
-    if (!ready || s.at !== "pressure") return
-    document.getElementById(PRESSURE_ID)?.scrollIntoView({ block: "start" })
-    nav({ to: "/map", search: { ...s, at: undefined }, replace: true })
-  }, [ready, s, nav])
+/** Số đo của khoảng đang xem, đủ mọi khung 15 phút: khung không có số thì để trống đúng chỗ. */
+function TimeChart({ title, q, r }: { title: string; q: ReturnType<typeof useSeries>; r: Range }) {
+  const shown = useShown(q, r)
+  const full = useMemo(() => q.data && onFrames(q.data, shown.fromMs, shown.toMs), [q.data, shown.fromMs, shown.toMs])
+  if (q.isPending) return <Waiting title={title} height={210} />
+  return (
+    <QueryState q={q}>
+      {(s) => (
+        <ChartCard title={title} legend={<SeriesLegend series={full ?? s} />} busy={q.isPlaceholderData}>
+          <SeriesChart series={full ?? s} height={210} grow ariaLabel={title} />
+        </ChartCard>
+      )}
+    </QueryState>
+  )
 }

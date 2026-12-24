@@ -44,27 +44,30 @@ const TONE: Record<PeriodSummary["status"], ChartBand["tone"]> = {
   EXCLUDED: "off",
 }
 
-/** Ngày đang xem của các khối theo khung giờ; lưu lượng và áp lực dùng chung. `lastMs`: cuối khoảng đang xem. */
-export function useDayPick(lastMs: number) {
+/** Ngày đang xem của các khối theo khung giờ, trong khoảng đang chọn; lưu lượng và áp lực dùng chung. */
+export function useDayPick(r: { fromMs: number; toMs: number; lastMs: number }) {
   const [pick, setPick] = useState<{ day: string; base: string } | null>(null)
-  // Mới sang ngày chưa được 6 giờ thì hiện ngày trước, để có đủ khung mà xem.
-  const base = vnDay(lastMs - 6 * 3600e3)
+  const min = vnDay(r.fromMs)
+  const last = vnDay(r.toMs - 1)
+  // Mở sẵn ngày cuối đã có số. Mới sang ngày chưa được 6 giờ thì hiện ngày trước, để có đủ khung mà xem.
+  const until = Math.min(r.toMs, r.lastMs) - 1
+  const early = vnDay(until - 6 * 3600e3)
+  const base = early >= min ? early : vnDay(Math.max(until, r.fromMs))
   // Đổi khoảng xem ở thanh trên thì theo ngày cuối của khoảng mới.
-  const day = pick?.base === base ? pick.day : base
-  return { day, go: (d: string) => d && setPick({ day: d, base }) }
+  const kept = pick?.base === base && pick.day >= min && pick.day <= last
+  return { day: kept ? pick.day : base, min, max: last, go: (d: string) => d && setPick({ day: d, base }) }
 }
 
 export function PeriodCard({
   target,
   quantity = "flow",
-  dayPick: { day, go },
+  dayPick: { day, min, max, go },
 }: {
   target: { meter_code: string } | { dma_id: string }
   quantity?: "flow" | "pressure"
   dayPick: ReturnType<typeof useDayPick>
 }) {
   const [active, setActive] = useState<string | null>(null)
-  const today = vnDay(Date.now())
   const start = dayMs(day)
   const title = PERIOD_HEAD.title[quantity]
 
@@ -96,13 +99,19 @@ export function PeriodCard({
       <header>
         <h4>{title}</h4>
         <span className="pday">
-          <IconButton icon="chevLeft" label="Ngày trước" size={15} onClick={() => go(vnDay(start - DAY))} />
-          <DateInput bare required ariaLabel="Ngày" value={day} max={today} onChange={go} />
+          <IconButton
+            icon="chevLeft"
+            label="Ngày trước"
+            size={15}
+            disabled={day <= min}
+            onClick={() => go(vnDay(start - DAY))}
+          />
+          <DateInput bare required ariaLabel="Ngày" value={day} min={min} max={max} onChange={go} />
           <IconButton
             icon="chevRight"
             label="Ngày sau"
             size={15}
-            disabled={day >= today}
+            disabled={day >= max}
             onClick={() => go(vnDay(start + DAY))}
           />
         </span>
@@ -115,6 +124,7 @@ export function PeriodCard({
               <SeriesChart
                 series={x}
                 height={250}
+                grow
                 bands={bands}
                 activeBand={active}
                 onHoverBand={setActive}

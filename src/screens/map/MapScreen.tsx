@@ -8,13 +8,18 @@ import { DmaThumb } from "@/components/DmaThumb"
 import { Icon, IconButton } from "@/components/Icon"
 import { boundsOf, DmaLayer, MapView, MeterLayer } from "@/components/MapView"
 import { AlertFlagTags, AlertStateTag, DmaStatusTag } from "@/components/Tag"
-import { Empty, QueryState } from "@/components/ui"
+import { Empty, Loading, QueryState } from "@/components/ui"
 import { fDateTime, fSigned } from "@/core/format"
 import { DMA_STATUS, EVENT_NUMBER, METER_STATUS } from "@/core/labels"
-import { AnalysisCharts, type Bounds, RangeBar, useRange } from "./charts"
+import { BalanceCard } from "./BalanceCard"
+import { type Bounds, FlowCharts, type Range, RangeBar, useRange } from "./charts"
+import { OverCard } from "./DayCharts"
+import { MetersDays, MetersKpis } from "./MeterDays"
 import { MeterPanel } from "./MeterPanel"
-import { AlertRow, MeterColumns, MeterIcon, meterStatus } from "./parts"
-import { SideProvider, SideTools, useSidePanel } from "./side"
+import { useDayPick } from "./PeriodCard"
+import { PressureLinesCard } from "./PressureLinesCard"
+import { AlertRow, inOrder, MeterColumns, MeterIcon, meterColors, meterStatus } from "./parts"
+import { DMA_TABS, PanelTabs, SideProvider, SideTools, usePanelTab, useSidePanel } from "./side"
 
 export function MapScreen() {
   const { dma, meter } = useSearch({ from: "/_app/map" })
@@ -215,13 +220,11 @@ function DmaList({
   )
 }
 
+/** Khung DMA (?dma=…). Đồng hồ: các đồng hồ tổng, nước vào ra, áp lực từng đồng hồ. Phân tích lưu lượng: các biểu đồ của vùng. Cảnh báo: cảnh báo của vùng. */
 function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; onClose: () => void }) {
-  const nav = useNavigate()
-  const { r, from, to } = useSearch({ from: "/_app/map" })
   const dmas = useDmas()
   const d = dmas.data?.find((x) => x.dma_id === id)
-  const meters = useMeters(id)
-  const alerts = useAlerts({ dma_id: id, filter: "all" })
+  const tab = usePanelTab(DMA_TABS)
   return (
     <>
       <div className="row">
@@ -229,90 +232,118 @@ function DmaPanel({ id, geo, onClose }: { id: string; geo: MapGeo | undefined; o
         <SideTools onClose={onClose} />
       </div>
       <QueryState q={dmas}>
-        {() =>
+        {(list) =>
           d && (
-            <div className="row" style={{ gap: 6, margin: "8px 0 4px" }}>
-              <DmaStatusTag status={d.map_status} />
-            </div>
+            <>
+              <div className="row" style={{ margin: "8px 0" }}>
+                <DmaStatusTag status={d.map_status} />
+              </div>
+              <PanelTabs tabs={DMA_TABS} />
+              {tab === "info" && <DmaMeters d={d} dmas={list} />}
+              {tab === "flow" && <DmaFlow d={d} />}
+              {tab === "alerts" && (
+                <>
+                  <DmaAlerts id={id} geo={geo} />
+                  <DmaRange d={d}>{(r) => <OverCard dmaId={id} r={r} />}</DmaRange>
+                </>
+              )}
+            </>
           )
         }
       </QueryState>
+    </>
+  )
+}
 
-      <div className="sec" style={{ marginTop: 16 }}>
-        Đồng hồ tổng
-      </div>
+function DmaMeters({ d, dmas }: { d: Dma; dmas: Dma[] }) {
+  const id = d.dma_id
+  const nav = useNavigate()
+  const { r, from, to } = useSearch({ from: "/_app/map" })
+  const meters = useMeters(id)
+  const list = useMemo(() => inOrder(meters.data ?? [], id), [meters.data, id])
+  const colors = useMemo(() => meterColors(list), [list])
+  return (
+    <>
       <QueryState q={meters} empty={<Empty />}>
         {(list) => (
           <MeterColumns
             meters={list}
             dmaId={id}
-            dmas={dmas.data}
+            dmas={dmas}
             onPick={(m) => nav({ to: "/map", search: { meter: m.meter_code } })}
-            onPressure={(m) =>
-              nav({ to: "/map", search: { meter: m.meter_code, r, from, to, tab: "an", at: "pressure" } })
-            }
+            onPressure={(m) => nav({ to: "/map", search: { meter: m.meter_code, r, from, to, tab: "pressure" } })}
           />
         )}
       </QueryState>
-
-      <div className="sec" style={{ marginTop: 16 }}>
-        Cảnh báo
-      </div>
-      <QueryState q={alerts} empty={<Empty />}>
-        {(list) => {
-          const open = list.filter((a) => a.state !== "closed")
-          const past = list.filter((a) => a.state === "closed")
-          return (
-            <>
-              {open.map((a) => (
-                <Link
-                  key={a.alert_id}
-                  to="/alerts"
-                  search={{ id: a.alert_id }}
-                  className="zcase"
-                  style={{ "--c": "var(--leak)", color: "inherit", textDecoration: "none" } as React.CSSProperties}
-                >
-                  <div className="row">
-                    <b className="sp">{a.alert_no}</b>
-                  </div>
-                  <div className="zc2">
-                    <span>
-                      <small>Thời điểm cảnh báo</small>
-                      <b>{fDateTime(a.alerted_at)}</b>
-                    </span>
-                    <span>
-                      <small>Bắt đầu nghi rò rỉ</small>
-                      <b>{fDateTime(a.leak_started_at)}</b>
-                    </span>
-                    <span>
-                      <small>{EVENT_NUMBER.excess}</small>
-                      <b style={{ color: "var(--leak-t)" }}>
-                        {a.latest_excess_m3h != null ? `${fSigned(a.latest_excess_m3h)} m³/h` : "--"}
-                      </b>
-                    </span>
-                  </div>
-                  <div className="row" style={{ gap: 6 }}>
-                    <AlertStateTag state={a.state} />
-                    <AlertFlagTags flags={a.flags} />
-                    <span className="sp" />
-                    <span className="lnk">Mở cảnh báo ›</span>
-                  </div>
-                </Link>
-              ))}
-              {past.length > 0 && (
-                <div className="list" style={{ marginTop: open.length ? 10 : 0 }}>
-                  {past.map((a) => (
-                    <AlertRow key={a.alert_id} a={a} geo={geo} />
-                  ))}
-                </div>
-              )}
-            </>
-          )
-        }}
-      </QueryState>
-
-      {d && !meters.isPending && <DmaCharts d={d} meters={meters.data ?? []} />}
+      <DmaRange d={d}>
+        {(r) => (
+          <div className="cgrid">
+            <MetersKpis meters={list} r={r} />
+            <BalanceCard dmaId={id} r={r} colors={colors} />
+            <PressureLinesCard meters={list} r={r} colors={colors} />
+            <MetersDays meters={list} r={r} colors={colors} />
+          </div>
+        )}
+      </DmaRange>
     </>
+  )
+}
+
+function DmaAlerts({ id, geo }: { id: string; geo: MapGeo | undefined }) {
+  const alerts = useAlerts({ dma_id: id, filter: "all" })
+  return (
+    <QueryState q={alerts} empty={<Empty />}>
+      {(list) => {
+        const open = list.filter((a) => a.state !== "closed")
+        const past = list.filter((a) => a.state === "closed")
+        return (
+          <>
+            {open.map((a) => (
+              <Link
+                key={a.alert_id}
+                to="/alerts"
+                search={{ id: a.alert_id }}
+                className="zcase"
+                style={{ "--c": "var(--leak)", color: "inherit", textDecoration: "none" } as React.CSSProperties}
+              >
+                <div className="row">
+                  <b className="sp">{a.alert_no}</b>
+                </div>
+                <div className="zc2">
+                  <span>
+                    <small>Thời điểm cảnh báo</small>
+                    <b>{fDateTime(a.alerted_at)}</b>
+                  </span>
+                  <span>
+                    <small>Bắt đầu nghi rò rỉ</small>
+                    <b>{fDateTime(a.leak_started_at)}</b>
+                  </span>
+                  <span>
+                    <small>{EVENT_NUMBER.excess}</small>
+                    <b style={{ color: "var(--leak-t)" }}>
+                      {a.latest_excess_m3h != null ? `${fSigned(a.latest_excess_m3h)} m³/h` : "--"}
+                    </b>
+                  </span>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <AlertStateTag state={a.state} />
+                  <AlertFlagTags flags={a.flags} />
+                  <span className="sp" />
+                  <span className="lnk">Mở cảnh báo ›</span>
+                </div>
+              </Link>
+            ))}
+            {past.length > 0 && (
+              <div className="list" style={{ marginTop: open.length ? 10 : 0 }}>
+                {past.map((a) => (
+                  <AlertRow key={a.alert_id} a={a} geo={geo} />
+                ))}
+              </div>
+            )}
+          </>
+        )
+      }}
+    </QueryState>
   )
 }
 
@@ -326,12 +357,30 @@ function boundsOfDma(d: Dma, meters: Meter[]): Bounds {
   }
 }
 
-function DmaCharts({ d, meters }: { d: Dma; meters: Meter[] }) {
-  const [r, set] = useRange(boundsOfDma(d, meters))
+/** Thanh chọn khoảng xem của vùng và các biểu đồ theo khoảng đó. */
+function DmaRange({ d, children }: { d: Dma; children: (r: Range) => ReactNode }) {
+  const meters = useMeters(d.dma_id)
+  // Chờ mốc số đo của các đồng hồ rồi mới tính khoảng xem, để biểu đồ không tải hai lần.
+  return meters.isPending ? (
+    <Loading height={210} />
+  ) : (
+    <DmaRangeBody bounds={boundsOfDma(d, meters.data ?? [])}>{children}</DmaRangeBody>
+  )
+}
+
+function DmaRangeBody({ bounds, children }: { bounds: Bounds; children: (r: Range) => ReactNode }) {
+  const [r, set] = useRange(bounds)
   return (
     <>
       <RangeBar r={r} set={set} />
-      <AnalysisCharts target={{ dma_id: d.dma_id }} r={r} />
+      {children(r)}
     </>
   )
+}
+
+const DmaFlow = ({ d }: { d: Dma }) => <DmaRange d={d}>{(r) => <DmaFlowCharts id={d.dma_id} r={r} />}</DmaRange>
+
+function DmaFlowCharts({ id, r }: { id: string; r: Range }) {
+  const dayPick = useDayPick(r)
+  return <FlowCharts target={{ dma_id: id }} r={r} dayPick={dayPick} />
 }

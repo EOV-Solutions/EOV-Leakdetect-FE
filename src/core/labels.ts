@@ -240,19 +240,17 @@ export const PERIOD_INSUFFICIENT = "Thiếu dữ liệu"
 /** Màn Tổng quan: khối nhiều DMA, nhiều đồng hồ tổng. */
 export const NETWORK = {
   nights: "Lưu lượng ban đêm các DMA",
-  night: "Lưu lượng đêm gần nhất",
-  before: "Biến động so với 7 đêm trước",
+  night: "Đêm gần nhất",
+  over: "Thực tế vượt mức",
   recent: "Lưu lượng 14 đêm gần nhất",
-  dmaFlow: "Lưu lượng các DMA",
-  meter: { pressure: "Áp lực các đồng hồ tổng", flow: "Lưu lượng các đồng hồ tổng" },
-  measure: { pressure: "Áp lực", flow: "Lưu lượng" },
-  pickDma: "Chọn DMA",
-  pickMeter: "Chọn đồng hồ tổng",
-  view: { heat: "Bảng màu", line: "Đường" },
-  usual: "Mức giữa 7 ngày trước",
-  against: "So với mức giữa 7 ngày trước, cùng giờ",
-  lower: "Thấp hơn",
-  higher: "Cao hơn",
+  days: "Thời gian bất thường các DMA",
+  pressures: "Áp lực các đồng hồ tổng",
+  day: "Ngày gần nhất",
+  recentDays: "14 ngày gần nhất",
+  abnormal: "Thời gian bất thường",
+  missing: "Thời gian thiếu dữ liệu",
+  lowest: "Áp lực thấp nhất",
+  below: "Thời gian thấp hơn mức",
 } as const
 
 /** Nút chọn nhanh khoảng xem. */
@@ -268,6 +266,35 @@ export const PERIOD_HEAD = {
 
 /** Số đi kèm biểu đồ lưu lượng của một cảnh báo. */
 export const CHART_STAT = { at: "Lưu lượng lúc", normalThen: "Mức bình thường lúc đó" } as const
+
+/** Tên biểu đồ ở khung DMA, tab Phân tích lưu lượng (màn Bản đồ). */
+export const DMA_CHART = { flow: "Lưu lượng trong vùng", night: "Lưu lượng đêm trong vùng" } as const
+
+/** Biểu đồ vào, ra, còn lại ở khung DMA, tab Đồng hồ (màn Bản đồ). */
+export const BALANCE = { title: "Cân bằng nước vào ra", net: "Còn lại" } as const
+
+/** Các biểu đồ thêm ở khung DMA, khung đồng hồ (màn Bản đồ). */
+export const PANEL_CHART = {
+  heat: { flow: "Lưu lượng từng giờ", pressure: "Áp lực từng giờ" },
+  daily: (u: string) => `Lưu lượng trung bình mỗi ${u}`,
+  hourly: { flow: "Lưu lượng theo giờ trong ngày", pressure: "Áp lực theo giờ trong ngày" },
+  night: "Ban đêm so với cả ngày và mức bình thường",
+  nightOver: "Ban đêm so với mức bình thường",
+  nightShare: "Ban đêm so với cả ngày",
+  abnormal: (u: string) => `Thời gian bất thường mỗi ${u}`,
+  over: (u: string) => `Lưu lượng so với mức bình thường mỗi ${u}`,
+  pressureDaily: (u: string) => `Áp lực thấp nhất và cao nhất mỗi ${u}`,
+  pressureSpread: "Phân bố áp lực",
+  pressureFlow: "Áp lực theo lưu lượng",
+  lowest: (u: string) => `Áp lực thấp nhất mỗi ${u} của các đồng hồ`,
+  coverage: "Tỷ lệ đầy đủ dữ liệu đồng hồ",
+  frames: (u: string) => `Thời điểm có dữ liệu trong ${u}`,
+  weekday: "Ngày thường",
+  weekend: "Cuối tuần",
+  mean: "Trung bình",
+  max: "Cao nhất",
+  min: "Thấp nhất",
+} as const
 
 /** Chú giải biểu đồ (dùng chung cho mọi biểu đồ chuỗi phân tích). */
 export const CHART_LEGEND = {

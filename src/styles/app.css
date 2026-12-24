@@ -346,3 +346,10 @@ body{word-spacing:.06em}
 .selopt[aria-selected=true]{color:color-mix(in srgb,var(--acc) 84%,var(--ink));font-weight:600}
 .selopt svg{flex:none;color:var(--acc)}
 @media(prefers-reduced-motion:reduce){.selpop{animation:none}.selchev svg{transition:none}}
+/* Thời điểm của một số trong ô thông tin */
+.kv dd small{color:var(--mute);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
+/* Ô có ngày giờ: ngày giờ không bẻ dòng, nhãn dài thì xuống dòng, thời điểm nằm dưới số */
+.box .kv.kvt{grid-template-columns:minmax(0,1fr) max-content}
+.box .kvt dt{white-space:normal}
+.box .kvt dd{white-space:nowrap;overflow-wrap:normal}
+.kvt dd small{display:block}
